@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108" role="img" aria-labelledby="title">
+  <title id="title">家人桌面</title>
+  <rect width="108" height="108" rx="25" fill="#007965"/>
+  <path fill="#FFF9E5" d="M25,51 Q22,48 26,45 L50,25 Q54,22 58,25 L82,45 Q86,48 83,51 L79,54 L79,76 Q79,81 74,81 L34,81 Q29,81 29,76 L29,54 Z"/>
+  <path fill="#E04642" d="M54,72 L40,59 C31,46 46,39 54,50 C62,39 77,46 68,59 Z"/>
+</svg>

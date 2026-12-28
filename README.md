@@ -1,69 +1,224 @@
-# 家人桌面
+<a id="readme-top"></a>
 
-为不识字的长辈设计的 Android 桌面。长辈能凭照片认人，点照片听称呼，点摄像机打微信视频。报时、日历、称呼和充电提醒都能离线播放。手机只连 Wi-Fi 也能用，微信通话需要联网。
+<div align="center">
+  <a href="https://github.com/SenyFish/FamilyHome">
+    <img src="dist/Icon.svg" alt="家人桌面图标" width="80" height="80">
+  </a>
+  <h1>家人桌面</h1>
+  <p>
+    为不识字的长辈设计的 Android 桌面<br>
+    <strong>点照片听称呼，一键打微信视频。</strong>
+  </p>
+  <p>
+    <a href="https://github.com/SenyFish/FamilyHome/releases/latest"><img alt="最新发行版" height="21" src="https://img.shields.io/github/v/release/SenyFish/FamilyHome?style=for-the-badge&amp;label=APK&amp;labelColor=102435&amp;color=1757B8"></a>
+    <a href="#首次设置"><img alt="Android 8.0 及以上" height="21" src="https://img.shields.io/badge/Android-8.0%2B-007965?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=102435"></a>
+    <a href="#播报和提醒"><img alt="离线语音" height="21" src="https://img.shields.io/badge/%E8%AF%AD%E9%9F%B3-%E7%A6%BB%E7%BA%BF-92500B?style=for-the-badge&amp;labelColor=102435"></a>
+  </p>
+  <p>
+    <a href="https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/FamilyHome-1.2.0.apk"><strong>下载家人桌面 1.2.0（APK） »</strong></a>
+    <br>
+    <a href="#首次设置">首次设置</a> ·
+    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/v1.2.0/dist/Name-Sample.wav">试听称呼</a> ·
+    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/v1.2.0/dist/Voice-Sample.wav">试听报时</a> ·
+    <a href="https://github.com/SenyFish/FamilyHome/issues">反馈</a>
+  </p>
+</div>
 
-[下载 1.2.0 安装包](https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/FamilyHome-1.2.0.apk) · [发行记录与校验文件](https://github.com/SenyFish/FamilyHome/releases) · [试听桌面备注](dist/Name-Sample.wav) · [试听报时](dist/Voice-Sample.wav) · [测试记录](notes/Tests.md)
-
-<p>
-  <img src="dist/Home.png" alt="家人桌面首页" width="30%">
-  <img src="dist/Settings.png" alt="家属管理" width="30%">
-  <img src="dist/Editor.png" alt="单独设置要朗读的桌面备注" width="30%">
+<p align="center">
+  <a href="dist/Home.png"><img src="dist/Home.png" alt="桌面上，女儿的照片和蓝色视频按钮并排显示" width="30%"></a>
+  <a href="dist/Settings.png"><img src="dist/Settings.png" alt="家属管理中的演练模式、播报音量和低电量提醒" width="30%"></a>
+  <a href="dist/Editor.png"><img src="dist/Editor.png" alt="桌面读出女儿，拨号时核对微信里的家人甲" width="30%"></a>
 </p>
 
-[调整头像](dist/Avatar.png) · [低电量提醒](dist/Charge.png)
+<details>
+  <summary>目录</summary>
+  <ol>
+    <li><a href="#给长辈示范">给长辈示范</a></li>
+    <li><a href="#首次设置">首次设置</a>
+      <ul>
+        <li><a href="#把家人加到桌面">把家人加到桌面</a></li>
+        <li><a href="#先演练再拨出">先演练再拨出</a></li>
+      </ul>
+    </li>
+    <li><a href="#家属管理">家属管理</a></li>
+    <li><a href="#更新与卸载">更新与卸载</a></li>
+    <li><a href="#权限与隐私">权限与隐私</a></li>
+    <li><a href="#从源码构建">从源码构建</a></li>
+    <li><a href="#反馈与致谢">反馈与致谢</a></li>
+  </ol>
+</details>
 
 ## 给长辈示范
 
-| 点这里 | 会发生什么 |
+> [!IMPORTANT]
+> **第一次试用，请先[打开演练模式](#先演练再拨出)。** 这个开关默认关闭。橙色「演练」会停在拨出前，蓝色「视频」会发出真实邀请。
+
+逐个演练，核对微信里显示的联系人。确认无误后关闭演练，再示范给长辈看。
+
+> “点一下照片，听听这是谁。想跟女儿说话，就点她照片右边的蓝色摄像机。”
+
+| 点哪里 | 会发生什么 |
 | --- | --- |
-| 黄色时钟 | 说出现在几点几分 |
-| 浅绿色日历 | 说出几月几号、星期几 |
-| 微信、抖音、红果图标 | 打开相应应用 |
-| 家人照片或下面的称呼 | 只读出桌面备注，如“小女儿” |
-| 蓝色摄像机 | 发出微信视频邀请 |
-| 橙色摄像机 | 家属演练，停在拨出前 |
-| 充电弹窗 | 接上电源，或点确认按钮 |
+| 家人照片或照片下的称呼 | 只读出称呼，方便先听听是谁 |
+| 蓝色「视频」 | 向这位家人发起微信视频通话 |
+| 橙色「演练」 | 打开微信的通话选择框，不发出邀请 |
+| 黄色时钟、浅绿色日历 | 分别读出几点几分、几月几号和星期几 |
+| 微信、抖音、红果短剧 | 打开手机上对应的应用 |
+| 充电提醒 | 插上充电器，或点「知道了」关掉提醒 |
 
-桌面隐藏顶部系统状态栏，保留底部导航。自动拨号时会短暂防误触，点返回或 Home 可以取消。自动拨出后即可在微信中操作和挂断。防误触与家属设置里的常驻多任务拦截开关相互独立。
+报时、日期、称呼和充电提醒都能离线播放。微信视频需要联网，只连 Wi-Fi 也能用。首页隐藏系统状态栏，保留底部导航。
 
-示例图来自 Android 13 隔离模拟器，人物、姓名、聊天界面均为虚构测试数据。测试版的微信格显示离线练习应用的图标。正式版读取手机上三个应用自己的图标。
+<sub>截图取自 Android 13 隔离模拟器，人物和姓名均为虚构。图中的烧杯是离线练习应用，正式版显示手机上的微信图标。</sub>
 
-## 全新安装
+<p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
 
-1. 先安装微信标准版、抖音标准版、红果短剧和本桌面。微信须已登录且能用 Wi-Fi 视频通话，相机与麦克风权限由微信管理。
-2. 设置家属密码。在「选择桌面」中选「家人桌面」，按 Home 核对。保留原厂桌面。打开「开启无障碍」，找到「家人桌面 · 微信通话和充电提醒」。[Android 受限制设置说明](https://support.google.com/android/answer/12623953?hl=zh-Hans)
-3. 微信通讯录 → 好友资料 → 右上角「···」→ 添加到桌面。核对微信单聊标题，单独填写长辈熟悉的桌面备注。默认按微信提供的无障碍控件操作。部分 Reno5 的微信控件为空，需在家属管理点「无障碍控件」，确认启用「Root 识别」。先用橙色摄像机演练。
-4. 确认所有功能后再开启全禁装。此限制作用于当前用户。Root 工具、其他用户、系统专用安装渠道可能不受限。维护、卸载或清除数据前先解除禁装。[禁装和恢复](notes/InstallLock.md)
+## 首次设置
 
-## 家属设置
+手机系统需为 Android 8.0 或更高版本。先登录微信标准版，确认微信可以正常视频通话。相机和麦克风权限由微信管理。
 
-长按电量进入。初次使用可点「添加家人」设置自己的六位数字密码。没有预设密码。离开管理页后需重新验证。
+1. [**下载并安装家人桌面**][apk]（约 85 MiB），保留原厂桌面。[查看发行记录][releases] · [下载校验文件][checksums]
+2. 首次打开时点「添加家人」，**设置六位数字密码**。以后长按首页右上角的电量即可进入[家属管理][settings]，离开后需重新验证。
+3. 在「桌面和按键 → 选择桌面」中，将「家人桌面」**设为默认桌面**。按 Home，确认回到带大时钟的首页。
+4. 回到家属管理，点「**开启无障碍**」，启用「家人桌面 · 微信通话和充电提醒」。若此项不可选，参阅 [Android 受限制设置说明][restricted]。
 
-- **更换头像**。点家人照片上的铅笔，或选择「管理 → 自定义头像」。从系统相册选择，重新输入家属密码，拖动照片、捏合或滑动调整大小，点「保存头像」。只保存裁好的方形副本。取消不会替换旧头像。「管理 → 恢复微信头像」使用微信提供的快捷方式图标。
-- **桌面备注**。长按电量 → 输入家属密码 → 在家人旁点「管理 → 修改备注」。第一栏填要读给长辈听的称呼，第二栏填微信单聊标题。点「管理 → 试听备注」检查读音。修改桌面备注不会改微信，也不影响拨号核对。[备注播报](notes/NameVoice.md)
-- **固定音量**。开启家人桌面的无障碍服务后，拖动滑杆，点「试听」。初始为 65%，系统会换算到可用档位。0% 关闭全部播报，低电量弹窗仍会显示。播放后恢复原来的无障碍音量，保留播放中人为调整的档位。无障碍未连接时，未关闭的播报使用系统音量。[播报说明](notes/Voice.md)
-- **演练模式**。所有家人共用一个开关，默认关闭，选择会保存。开启时只显示一条演练说明或上次结果。演练和正式呼叫使用同一个摄像机位置。[微信视频](notes/WeChat.md)
-- **拦截多任务键**。默认关闭，家属可在「桌面和按键」内授权 Root 后开启。针对三键导航的最近任务键，保留返回、Home 和通知栏。手势、侧边栏和系统专用快捷键不在保证范围内。重启后，家人桌面仍为默认桌面时会重新申请此前启用的限制。更换桌面、撤销 Root、清除数据或卸载前应先关闭。[按键与桌面](notes/Navigation.md)
-- **返回原厂桌面**。临时打开系统桌面，按 Home 可回来。「选择桌面」打开系统默认桌面设置，供家属长期切换。开启了多任务拦截时会先提示恢复按键。两个入口均不更改禁装。
-- **低电量**。默认在未接电源且电量首次降到 20% 或更低时提示。可以改成 10%、15%、20%、25% 或 30%，也可试听弹窗。确认后同一轮不重复，充电或电量回升到阈值以上会重新启用。锁屏、黑屏、通话和拨号时暂缓提示。在其他应用中弹出还取决于无障碍服务和系统的后台弹窗权限。
+### 把家人加到桌面
 
-## 覆盖更新
+在微信通讯录中打开好友资料，核对头像，点右上角「···」→「添加到桌面」。有些版本把这个入口放在「朋友设置」里。输入家属密码，填好两栏，再点「添加」。
 
-1. 若家属已锁定安装，在「应用安装」中点「解除禁装，开始维护」。
-2. 用同一签名的新版 APK 覆盖安装，保留家属密码、头像、微信快捷方式和偏好。升级后，旧版语音缓存会按桌面备注重新生成。
-3. 按 Home 回到桌面，点头像试听。先用橙色摄像机演练，停在微信选择框后点「取消」。关闭演练才会发出真实邀请。
-4. 要恢复日常全禁装，在「应用安装」重新开启并核对状态。禁装也会阻止应用和桌面自身更新。
+| 字段 | 示例 | 怎么填 |
+| --- | --- | --- |
+| 微信备注 | 家人甲 | 照着微信单聊顶部的标题填写。每位家人用不同的备注，确保能完整显示 |
+| 桌面备注 | 女儿 | 填长辈熟悉的称呼。点照片只会念这几个字 |
 
-## 数据与构建
+改桌面备注不会改微信里的名字。在「微信家人 → 管理 → 试听备注」里听一遍，尤其要留意多音字。
 
-应用不申请联网、通讯录、电话、摄像头、录音、全盘读图或悬浮窗权限。拨号期间通过已授权的无障碍服务临时拦截误触，不记录按键内容。绑定资料、家属密码校验值、照片、备注音频和操作结果保存在本机。Root 仅用于家属选择的安装限制、多任务控制和微信画面识别。微信取屏只在发起视频或演练期间进行，整屏流经内存，只识别指定区域，不保存或上传画面。
+### 先演练再拨出
 
-包名 `cn.home.family`，版本号 6，最低 Android 8。使用 JDK 21、Android SDK 37.0、Build Tools 37.0.0 和仓库内 Gradle Wrapper。第一次构建需要下载 Gradle 及 Maven 依赖。离线语音模型、词典、推理库和许可随源码提供。
+1. 在家属管理的「微信家人」里打开「演练模式」。这个开关对所有家人生效，退出后仍会保留。
+2. 回到首页，点家人旁的橙色「演练」。看到微信列出「视频通话」「语音通话」「取消」时，点「取消」。回到家属管理可查看上次结果。
+3. 逐个确认联系人后关闭演练。按钮变成蓝色「视频」，就可以正式呼叫了。
+
+自动拨号时，桌面会暂时挡住误触。提交邀请前可按返回或 Home 取消。提交后在微信里操作和挂断。换微信账号、更新微信、调整字体或显示大小后，请重新演练。
+
+<details>
+  <summary>演练停在微信聊天页怎么办？</summary>
+
+先核对默认桌面和无障碍服务。如果在微信里改过备注，在「管理 → 修改备注」里把「微信备注」更新为新的单聊标题，再演练一次。
+
+默认模式依靠微信提供的无障碍控件。如果微信没有提供可用控件，桌面会停止操作。
+
+部分 OPPO Reno5 可由家属点「微信家人 → 无障碍控件 → 启用」，手动切换到 Root 识别。此模式仍需无障碍服务，仅适配 Android 13 及以上、1080 × 2400 竖屏、简体中文微信的特定布局。
+
+详见[微信视频适用范围][wechat]。
+
+</details>
+
+**[真机测试][tests]只到拨出前。** 测试使用 OPPO Reno5、Android 13 和微信 8.0.79，采用 Root 识别。提交邀请这一步只在离线练习应用中验证。
+
+<p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
+
+## 家属管理
+
+长按首页右上角的电量，输入家属密码。[查看管理界面][settings]
+
+### 照片和称呼
+
+- 要**换照片**，点头像上的铅笔或「管理 → 自定义头像」。从相册选图，重新验证密码，拖动、缩放后点「保存头像」。只保存裁好的方形副本，取消后仍用原头像。[查看裁剪界面][avatar]
+- 点「管理 → **恢复微信头像**」，即可重新使用微信快捷方式提供的图标。
+- 要**改称呼**，点「管理 → 修改备注」，改完「桌面备注」后用「试听备注」确认。[了解离线朗读][names]
+
+### 播报和提醒
+
+- **播报音量默认 65%。** 连接无障碍服务后可拖动滑杆，点「试听」。设为 0% 会关闭全部播报，充电弹窗仍保留。播放结束后恢复原来的无障碍音量，播放中手动调整的档位会保留。未连接服务时，如已开启播报，音量跟随系统。[播报说明][voice]
+- **低电量提醒默认设为 20%。** 手机没接电源、电量降到该值或更低时会提醒。可选 10%、15%、20%、25% 或 30%，点「试听弹窗」可预览[充电提醒](dist/Charge.png)。
+
+确认后，直到接上电源或电量回升到设定值以上，手机都不会重复提醒。锁屏、黑屏、通话或拨号时会暂缓提醒。在其他应用上显示还取决于无障碍服务和系统后台弹窗权限。
+
+### 桌面和按键
+
+「返回原厂桌面」可临时打开系统桌面，按 Home 就能回来。长期切换请用「选择桌面」。这两个入口都不会解除禁装。
+
+「拦截多任务键」默认关闭，需家属授权 Root。它只针对三键导航的最近任务键，保留返回、Home 和通知栏，与拨号时的临时防误触相互独立。手势和厂商快捷入口可能仍可用。重启后，家人桌面仍是默认桌面且回到前台时会重新申请拦截。[按键与恢复说明][navigation]
+
+<p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
+
+## 更新与卸载
+
+「全禁装」生效期间，家人桌面本身也无法更新。
+
+1. 已开启禁装时，点「应用安装 → 解除禁装，开始维护」，等状态变为「未禁装」。
+2. 从[发行页][releases]下载同一签名的新版 APK，直接覆盖安装。密码、头像、微信快捷方式和偏好会保留，旧版语音缓存按桌面备注重新生成。
+3. 按 Home，点照片试听，打开演练模式，再用橙色按钮试一次。确认后关闭演练，按需手动恢复全禁装并核对状态。
+
+核对版本时，请看系统「应用信息」。1.2.0 的「设备状态」页[仍显示 1.1.1][status]。
+
+<details>
+  <summary>如何开启全禁装？</summary>
+
+全禁装需要 Root。先确认桌面和通话可用，再检查当前用户已安装并启用微信标准版、抖音标准版和红果短剧。后两款应用只在开启全禁装时需要。
+
+点「家属管理 → 应用安装 → 开启全禁装」，确认授权。它会限制当前用户安装和更新应用，其他用户、Root 工具和厂商专用安装渠道可能不受限制。
+
+</details>
+
+> [!WARNING]
+> **卸载、清除数据或撤销 Root 前，先解除禁装并关闭多任务键拦截。** 否则卸载后系统可能仍禁止安装应用。更换默认桌面前也要先关闭多任务键拦截。详见[禁装与恢复][lock]。
+
+<p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
+
+## 权限与隐私
+
+- 家人资料、密码校验值、裁剪后的照片、备注音频和操作结果均**保存在本机**。
+- 桌面可查看网络状态、调整音频，**不申请联网、通讯录、电话、相机、录音、全盘读图或悬浮窗权限**。拨号时通过无障碍服务临时防误触，不记录按键内容。
+- 家属主动启用 [Root 识别][wechat] 后，桌面**仅在发起视频或演练期间取屏**。整屏数据短暂经过内存，只识别标题栏、输入栏和通话菜单等指定区域，不保存或上传画面。
+
+## 从源码构建
+
+项目使用 Java 17、AndroidX 和 sherpa-onnx。[构建配置](app/build.gradle) 中的包名为 `cn.home.family`，版本为 `1.2.0`（6）。
+
+构建需要 JDK 21、Android SDK 37.0 和 Build Tools 37.0.0。仓库已包含 Gradle Wrapper、离线模型、词典和推理库。首次构建需要下载 Gradle 和 Maven 依赖。
 
 ```sh
+git clone https://github.com/SenyFish/FamilyHome.git
+cd FamilyHome
 sh gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+```
+
+Windows 下用 `.\gradlew.bat` 替换 `sh gradlew`。上述命令生成未签名的 APK。用 Python 3 标准库核验包内资源。
+
+```sh
 python3 verify/voice/verify.py --apk app/build/outputs/apk/release/app-release-unsigned.apk
 python3 verify/names/verify.py --apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-Windows 使用 `gradlew.bat`。以上命令生成未签名的发行包。交付 APK 已单独签名，文件中不含私钥。[离线练习应用](verify/ui/README.md)只用于隔离测试。模型、推理库、预制音频的来源和授权见[离线语音](notes/NameVoice.md)和[预制语音](notes/Voice.md)。
+[正式发行包][releases]已单独签名。[离线练习应用](verify/ui/README.md)仅用于隔离测试。
+
+## 反馈与致谢
+
+如果演练失败，欢迎在 [GitHub Issues][issues] 写明手机型号、Android 版本、微信版本、识别方式和停在哪一步。请隐去姓名、照片和聊天内容。提交代码前可按[测试记录][tests]核对受影响的场景。
+
+- [MeloTTS-Chinese][melotts] 与 [sherpa-onnx][sherpa] 提供离线语音能力。模型、词典、推理库与音频的来源和许可见[备注朗读][names]和[预制语音][voice]。
+- [清享桌面][qingxiang]和[碰卡找家人][nfc]提供了交互思路。
+- README 采用 [Best-README-Template][template] 的结构。
+
+<p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
+
+[apk]: https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/FamilyHome-1.2.0.apk
+[releases]: https://github.com/SenyFish/FamilyHome/releases
+[checksums]: https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/SHA256SUMS.txt
+[issues]: https://github.com/SenyFish/FamilyHome/issues
+[status]: https://github.com/SenyFish/FamilyHome/blob/v1.2.0/app/src/main/java/cn/home/family/FamilySettings.java#L238
+[settings]: dist/Settings.png
+[avatar]: dist/Avatar.png
+[restricted]: https://support.google.com/android/answer/12623953?hl=zh-Hans
+[wechat]: notes/WeChat.md
+[tests]: notes/Tests.md
+[names]: notes/NameVoice.md
+[voice]: notes/Voice.md
+[navigation]: notes/Navigation.md
+[lock]: notes/InstallLock.md
+[melotts]: https://huggingface.co/myshell-ai/MeloTTS-Chinese
+[sherpa]: https://github.com/k2-fsa/sherpa-onnx
+[qingxiang]: https://github.com/myucxy/QingxiangLauncher
+[nfc]: https://github.com/asdf1234gh2/nfc-family-call
+[template]: https://github.com/othneildrew/Best-README-Template
