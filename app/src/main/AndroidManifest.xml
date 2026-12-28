@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <queries>
+        <package android:name="com.tencent.mm"/>
+        <package android:name="com.ss.android.ugc.aweme"/>
+        <package android:name="com.phoenix.read"/>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
+        </intent>
+        <intent><action android:name="android.settings.HOME_SETTINGS"/></intent>
+        <intent><action android:name="android.settings.ACCESSIBILITY_SETTINGS"/></intent>
+    </queries>
+    <application android:name=".House" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_rules" android:label="@string/app_name"
+        android:supportsRtl="true" android:icon="@mipmap/ic_launcher" android:theme="@style/Family">
+        <activity android:name=".HomeActivity" android:exported="true"
+            android:excludeFromRecents="true" android:launchMode="singleTask"
+            android:stateNotNeeded="true" android:clearTaskOnLaunch="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".ChargeActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="cn.home.family.charging" android:theme="@style/PinDialog"/>
+        <activity android:name=".FamilySettings" android:exported="false" android:theme="@style/FamilyAdmin"
+            android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".PinActivity" android:exported="true"
+            android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/ShortcutSheet">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".FamilyService" android:label="@string/assist"
+            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/assist"/>
+        </service>
+    </application>
+</manifest>

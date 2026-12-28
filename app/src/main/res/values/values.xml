@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">家人桌面</string>
+    <string name="assist">家人桌面 · 微信通话和充电提醒</string>
+    <string name="assist_about">点摄像机后检查当前微信联系人，选择视频通话。拨号时临时防误触，返回或主页可取消。拨出后即解除。演练在拨出前停止。家属开启 Root 识别后，仅通话或演练时在本机取屏，不保存或上传画面。服务也用于独立播报音量及低电量提醒。</string>
+    <color name="night">#102335</color>
+    <color name="sea">#007965</color>
+    <style name="Family" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/sea</item>
+        <item name="android:windowBackground">#F2F5F1</item>
+        <item name="android:statusBarColor">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="FamilyAdmin" parent="Family">
+        <item name="android:statusBarColor">#F1F5F3</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F1F5F3</item>
+    </style>
+    <style name="ShortcutSheet" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:colorAccent">@color/sea</item>
+    </style>
+    <style name="PinDialog" parent="android:style/Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:colorAccent">@color/sea</item>
+    </style>
+</resources>

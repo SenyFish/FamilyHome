@@ -1,0 +1,37 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = 'cn.home.family'
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = 'cn.home.family'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 6
+        versionName = '1.2.0'
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = "950m"
+            maxParallelForks = 1
+        }
+    }
+    lint { abortOnError = true }
+}
+
+dependencies {
+    implementation files('libs/sherpa-onnx-2.0.4.aar')
+    implementation 'androidx.activity:activity:1.13.0'
+    implementation 'androidx.core:core:1.18.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
