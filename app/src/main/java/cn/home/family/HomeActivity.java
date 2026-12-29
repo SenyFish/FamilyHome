@@ -1,6 +1,7 @@
 package cn.home.family;
 
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
@@ -26,7 +27,9 @@ public final class HomeActivity extends ComponentActivity {
     private TextView clock,date,week,battery,network;
     private ClockFace face;
     private ImageView wifi,plug;
-    private LinearLayout apps,family,clockButton,dateButton;
+    private LinearLayout apps,family,clockButton,dateButton,torchButton;
+    private Flashlight flashlight;
+    private int appIconSize;
     private ScrollView shell;
     private long nameRequest;
     private boolean openedByIcon;
@@ -65,6 +68,12 @@ public final class HomeActivity extends ComponentActivity {
         LinearLayout page=column(this);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
         int w=getResources().getConfiguration().screenWidthDp;
+        int h=getResources().getConfiguration().screenHeightDp;
+        boolean hasTorch=getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH);
+        int clockHeight=Math.max(110,Math.min(156,w/3));
+        int appsHeight=Math.max(116,Math.min(148,w/3));
+        // Leave space for the first family member below the extra row on short screens.
+        boolean compact=hasTorch && h<clockHeight+appsHeight+480;
         int inset=Math.max(14,(w-620)/2);
         page.setPadding(px(this,inset),0,px(this,inset),px(this,18));
         shell.addView(page,new ScrollView.LayoutParams(FULL,AUTO));
@@ -89,7 +98,7 @@ public final class HomeActivity extends ComponentActivity {
         status.setOnLongClickListener(v->{ settings(); return true; });
         status.setFocusable(true);
         header.addView(status,size(AUTO,FULL));
-        page.addView(header,size(FULL,px(this,53)));
+        page.addView(header,size(FULL,px(this,compact?48:53)));
 
         clockButton=row(this);
         pad(clockButton,14,6);
@@ -102,8 +111,8 @@ public final class HomeActivity extends ComponentActivity {
         gap(clockButton,6);
         clockButton.addView(icon(this,R.drawable.speaker,NAVY),size(px(this,27),px(this,27)));
         touch(clockButton,CLOCK,26,v->Voice.time(this,LocalTime.now()));
-        page.addView(clockButton,size(FULL,px(this,Math.max(110,Math.min(156,w/3)))));
-        gap(page,11);
+        page.addView(clockButton,size(FULL,px(this,compact?84:clockHeight)));
+        gap(page,compact?8:11);
 
         dateButton=row(this);
         pad(dateButton,16,8);
@@ -117,13 +126,31 @@ public final class HomeActivity extends ComponentActivity {
         gap(dateButton,8);
         dateButton.addView(icon(this,R.drawable.speaker,NAVY),size(px(this,25),px(this,25)));
         touch(dateButton,CALENDAR,21,v->Voice.date(this,LocalDate.now()));
-        page.addView(dateButton,size(FULL,px(this,82)));
-        gap(page,18);
+        page.addView(dateButton,size(FULL,px(this,compact?62:82)));
+
+        if(hasTorch) {
+            gap(page,compact?8:11);
+            torchButton=row(this);
+            pad(torchButton,16,0);
+            int side=px(this,compact || w<350 ? 64 : 78);
+            ImageView torch=icon(this,R.drawable.flashlight,0);
+            torch.setForeground(getDrawable(R.drawable.flashlight_beam));
+            torchButton.addView(torch,size(side,side));
+            TextView label=fitted(this,"手电筒",24,40,NAVY);
+            pad(label,8,0);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            torchButton.addView(label,flex(FULL));
+            torchButton.addView(icon(this,R.drawable.flashlight_switch,0),size(side,px(this,compact?36:42)));
+            page.addView(torchButton,size(FULL,px(this,compact?80:100)));
+        }
+
+        gap(page,compact?8:18);
         apps=row(this);
-        page.addView(apps,size(FULL,px(this,Math.max(116,Math.min(148,w/3)))));
+        appIconSize=px(this,compact?56:Math.max(56,Math.min(78,w/6)));
+        page.addView(apps,size(FULL,px(this,compact?108:appsHeight)));
         family=column(this);
         family.setMotionEventSplittingEnabled(false);
-        page.addView(family,top(this,18));
+        page.addView(family,top(this,compact?8:18));
         setContentView(shell);
         insets(this,shell,false);
     }
@@ -148,8 +175,7 @@ public final class HomeActivity extends ComponentActivity {
                 img.setBackground(shape(this,app.color,19));
                 pad(img,12,12);
             }
-            int side=px(this,Math.max(56,Math.min(78,getResources().getConfiguration().screenWidthDp/6)));
-            tile.addView(img,size(side,side));
+            tile.addView(img,size(appIconSize,appIconSize));
             gap(tile,6);
             tile.addView(fitted(this,app.label,14,24,NAVY),size(FULL,px(this,32)));
             touch(tile,WHITE,22,v->app.open(this));
@@ -264,6 +290,14 @@ public final class HomeActivity extends ComponentActivity {
         network.setText(connected ? "Wi-Fi" : "Wi-Fi 未连接");
         wifi.setImageResource(connected ? R.drawable.wifi : R.drawable.no_wifi);
         wifi.setImageTintList(android.content.res.ColorStateList.valueOf(connected?0xff93eacb:0xffffa398));
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        if(torchButton!=null) flashlight=new Flashlight(torchButton);
+    }
+    @Override protected void onStop() {
+        if(flashlight!=null) flashlight.stop();
+        super.onStop();
     }
     @Override protected void onResume() {
         super.onResume();
