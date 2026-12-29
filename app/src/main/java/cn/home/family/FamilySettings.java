@@ -23,11 +23,14 @@ public final class FamilySettings extends ComponentActivity {
     private final java.util.Set<AlertDialog> dialogs=new java.util.HashSet<>();
     private boolean unlocked;
     private boolean isWriting;
+    private long nameRequest;
     private record PhotoRequest(String shortcut,String picture,Uri uri) {}
     private PhotoRequest picking;
     private String outcome="";
-    private final ActivityResultLauncher<PickVisualMediaRequest> picker =
-            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(),this::receivePhoto);
+    private final ActivityResultContracts.PickVisualMedia pictures=new ActivityResultContracts.PickVisualMedia();
+    private final ActivityResultLauncher<Intent> picker=registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result->receivePhoto(pictures.parseResult(result.getResultCode(),result.getData())));
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -63,6 +66,7 @@ public final class FamilySettings extends ComponentActivity {
     @Override protected void onResume() {
         super.onResume();
         if(isFinishing()) return;
+        Navigation.of(this).settings();
         if(unlocked) {
             drawSettings();
         } else if(dialogs.isEmpty()) {
@@ -74,7 +78,7 @@ public final class FamilySettings extends ComponentActivity {
         }
     }
     private void lockSettings() {
-        Voice.stopName();
+        Voice.stopName(nameRequest);
         unlocked=false;
         list.removeAllViews();
         for(AlertDialog d:new java.util.ArrayList<>(dialogs)) d.dismiss();
@@ -96,7 +100,8 @@ public final class FamilySettings extends ComponentActivity {
         LinearLayout people=section("微信家人");
         try {
             List<Family.Person> contacts=Family.all(this);
-            for(int i=0;i<contacts.size();i++) person(people,contacts.get(i),i);
+            FamilyOrder order=new FamilyOrder(scroll,contacts,this::drawSettings);
+            for(int i=0;i<contacts.size();i++) person(people,contacts.get(i),i,order);
         } catch (IllegalStateException ex) { note(people,ex.getMessage()); }
         LinearLayout contacts=row(this);
         contacts.addView(button(this,"添加家人",0xffdcefe9,MINT,v->addPerson()),flex(AUTO));
@@ -138,15 +143,16 @@ public final class FamilySettings extends ComponentActivity {
         gap(choices,8);
         choices.addView(button(this,"选择桌面",0xffdcefe9,MINT,v->stock(true)),flex(AUTO));
         desktop.addView(choices,top(this,10));
-        boolean requested=RecentsControl.requested(this);
+        Navigation protection=Navigation.of(this);
+        pair(desktop,"桌面保护",protection.status(),protection.running());
+        boolean requested=protection.recent();
         Switch recent=option(desktop,"拦截多任务键",requested);
-        recent.setEnabled(!isWriting);
+        recent.setEnabled(!isWriting && home.home());
         recent.setOnCheckedChangeListener((v,on)->{
             if(on==requested)return;
             v.setChecked(requested);
-            confirmNavigation(on,null);
+            if(unlocked && !isWriting)confirmNavigation(on);
         });
-        if(requested&&!RecentsControl.applied(this))note(desktop,"系统状态待核实，请关闭后再开启。");
         boolean assist=FamilyService.current()!=null;
         LinearLayout setup=row(this);
         setup.addView(button(this,assist?"无障碍已开":"开启无障碍",assist?MILK:BLUE,assist?INK:WHITE,
@@ -175,7 +181,6 @@ public final class FamilySettings extends ComponentActivity {
         }
         list.addView(button(this,"更改家属密码",WHITE,INK,v->track(Gate.prompt(this,true,
                 ()->message(this,"已更新家属密码"),()->{}))),top(this,16));
-        list.addView(button(this,"返回桌面",NAVY,WHITE,v->finish()),top(this,12));
         scroll.post(()->scroll.scrollTo(0,y));
     }
     private Switch option(LinearLayout parent,String label,boolean checked) {
@@ -235,7 +240,7 @@ public final class FamilySettings extends ComponentActivity {
                 .setPositiveButton("改用无障碍控件",(d,i)->chooseRoot(false)).setNegativeButton("取消",null).show());
     }
     private void showStatus(){
-        StringBuilder summary=new StringBuilder("家人桌面 1.1.1");
+        StringBuilder summary=new StringBuilder("家人桌面 ").append(BuildConfig.VERSION_NAME);
         for(Apps app:Apps.values()) {
             summary.append("\n").append(app.label).append("  ");
             try {
@@ -249,47 +254,49 @@ public final class FamilySettings extends ComponentActivity {
                 .setPositiveButton("关闭",null).show());
     }
     private void stock(boolean permanent) {
-        if(!unlocked||isWriting)return;
-        Runnable open=()->{
-            if(!unlocked||isFinishing()||isDestroyed())return;
-            if(permanent)StockHome.chooseHome(this);
-            else StockHome.open(this,this::track);
-        };
-        if(RecentsControl.requested(this)) {
-            confirmNavigation(false,open);
-        } else open.run();
+        if(!unlocked || isWriting)return;
+        if(permanent)StockHome.chooseHome(this,i->switchHome(i,false));
+        else StockHome.open(this,this::track,i->switchHome(i,true));
     }
-    private void confirmNavigation(boolean enable,Runnable then){
-        if(!unlocked||isWriting)return;
-        String note=enable?"需要 Root。拦截三键导航的多任务键，保留返回、主屏和通知。卸载桌面或撤销 Root 前请先关闭。"
-                :then==null?"恢复系统多任务键。":"先关闭多任务拦截，再打开桌面。应用禁装状态保持不变。";
-        track(new AlertDialog.Builder(this).setTitle(enable?"拦截多任务键？":"恢复多任务键？")
-                .setMessage(note).setNegativeButton("取消",null)
-                .setPositiveButton(then==null?"确定":"恢复并继续",(d,i)->changeNavigation(enable,then)).show());
-    }
-    private void changeNavigation(boolean enable,Runnable then){
-        if(!unlocked||isWriting)return;
-        isWriting=true;drawSettings();
-        Context app=getApplicationContext();
-        Navigation.changes.execute(()->{
-            String issue=null;
-            try {RecentsControl.set(app,enable);}
-            catch(Exception e){issue=e.getMessage()==null?"未能核对多任务设置":e.getMessage();}
-            String error=issue;
-            runOnUiThread(()->{
-                isWriting=false;
+    private void switchHome(Intent target,boolean temporary) {
+        if(!unlocked || isWriting)return;
+        Navigation navigation=Navigation.of(this);
+        isWriting=true;
+        navigation.leave(temporary?target.getComponent():null,error->{
+            isWriting=false;
+            if(isFinishing() || isDestroyed())return;
+            if(error!=null) {
+                message(this,error);
                 drawSettings();
-                if(error==null){
-                    if(then!=null)then.run();
-                    else message(app,enable?"已拦截多任务键":"已恢复多任务键");
-                } else if(unlocked && !isDestroyed()){
-                    AlertDialog.Builder dialog=new AlertDialog.Builder(this)
-                        .setTitle("多任务设置未确认").setMessage(error).setNegativeButton("关闭",null);
-                    if(then!=null)dialog.setPositiveButton("仍然打开桌面",(d,i)->then.run());
-                    track(dialog.show());
-                } else message(app,error);
-            });
+                return;
+            }
+            if(!unlocked) {
+                if(!temporary)navigation.enter(false);
+                return;
+            }
+            try {
+                startActivity(target);
+                if(temporary)finish();
+            } catch(ActivityNotFoundException | SecurityException unavailable) {
+                navigation.enter(temporary);
+                message(this,"系统未允许打开选中的桌面");
+            }
         });
+    }
+    private void confirmNavigation(boolean enable) {
+        track(new AlertDialog.Builder(this).setTitle(enable?"拦截多任务键？":"恢复多任务键？")
+                .setMessage("只在家人桌面模式下生效。")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("确定",(dialog,which)->{
+                    if(!unlocked || isWriting)return;
+                    isWriting=true;
+                    drawSettings();
+                    Navigation.of(this).recents(enable,error->{
+                        isWriting=false;
+                        drawSettings();
+                        if(error!=null)message(this,error);
+                    });
+                }).show());
     }
     private LinearLayout section(String title) {
         LinearLayout box=column(this);
@@ -314,13 +321,34 @@ public final class FamilySettings extends ComponentActivity {
         parent.addView(line,top(this,12));
     }
     private void system(String action) {
+        if(!unlocked || isWriting)return;
         Intent i=new Intent(action);
         ResolveInfo target=getPackageManager().resolveActivity(i,PackageManager.MATCH_SYSTEM_ONLY|PackageManager.MATCH_DEFAULT_ONLY);
         if(target==null || target.activityInfo==null) {message(this,"系统未提供这个设置入口，请从手机设置打开");return;}
-        try {
-            i.setComponent(new ComponentName(target.activityInfo.packageName,target.activityInfo.name));
-            startActivity(i);
-        } catch (ActivityNotFoundException | SecurityException e) { message(this,"系统拒绝打开设置"); }
+        i.setComponent(new ComponentName(target.activityInfo.packageName,target.activityInfo.name));
+        adminLaunch(i,null);
+    }
+    private void adminLaunch(Intent intent, Family.Person person) {
+        if(!unlocked || isWriting)return;
+        Navigation protection=Navigation.of(this);
+        isWriting=true;
+        protection.authorize(intent,error->{
+            isWriting=false;
+            if(!unlocked || isFinishing() || isDestroyed()) {protection.revoke();return;}
+            if(error!=null) {message(this,error);return;}
+            try {
+                if(person==null)startActivity(intent);
+                else {
+                    picking=new PhotoRequest(person.shortcut(),person.picture(),null);
+                    picker.launch(intent);
+                }
+                lockSettings();
+            } catch(ActivityNotFoundException | SecurityException e) {
+                picking=null;
+                protection.revoke();
+                message(this,person==null?"系统拒绝打开设置":"系统相册不可用，未更换头像");
+            }
+        });
     }
     private void chooseRoot(boolean enable){
         if(!unlocked||isWriting)return;
@@ -398,7 +426,7 @@ public final class FamilySettings extends ComponentActivity {
             });
         });
     }
-    private void person(LinearLayout box,Family.Person p,int index) {
+    private void person(LinearLayout box,Family.Person p,int index,FamilyOrder order) {
         LinearLayout line=row(this);
         FrameLayout editPhoto=new FrameLayout(this);
         editPhoto.addView(HomeActivity.avatar(this,p),new FrameLayout.LayoutParams(FULL,FULL));
@@ -424,17 +452,13 @@ public final class FamilySettings extends ComponentActivity {
         gap(line,5);
         line.addView(button(this,"管理",MILK,INK,v->edit(p,index)),size(AUTO,AUTO));
         box.addView(line,top(this,12));
+        order.bindSetting(line,name);
     }
     private void pickPhoto(Family.Person p) {
-        if(!unlocked)return;
-        picking=new PhotoRequest(p.shortcut(),p.picture(),null);
-        try {
-            picker.launch(new PickVisualMediaRequest.Builder()
-                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
-            lockSettings();
-        } catch (ActivityNotFoundException|SecurityException ex) {
-            picking=null;message(this,"系统相册不可用，未更换头像");
-        }
+        if(!unlocked || isWriting)return;
+        Intent pickerRequest=pictures.createIntent(this,new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+        adminLaunch(pickerRequest,p);
     }
     private void edit(Family.Person p,int index) {
         String[] options=index==0?new String[]{"自定义头像","修改备注","试听备注","恢复微信头像","移除家人"}
@@ -444,7 +468,7 @@ public final class FamilySettings extends ComponentActivity {
             switch(i) {
                 case 0 -> pickPhoto(p);
                 case 1 -> rename(p);
-                case 2 -> Voice.name(this,p);
+                case 2 -> nameRequest=Voice.name(this,p);
                 case 3 -> restorePhoto(p);
                 case 4 -> track(new AlertDialog.Builder(this).setTitle("从桌面移除“"+p.name()+"”？")
                         .setMessage("保留微信好友和聊天记录。").setNegativeButton("取消",null)

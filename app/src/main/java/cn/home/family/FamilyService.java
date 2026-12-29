@@ -25,7 +25,10 @@ public final class FamilyService extends AccessibilityService {
         awaitingShortcut=false;
         DialGuard before=guard;
         guard=null;
-        if(before!=null)before.close();
+        if(before!=null) {
+            Navigation.of(this).dial(false);
+            before.close();
+        }
     }
     void cancelGuard(DialGuard owner,String reason) {
         if(owner==guard) {
@@ -55,6 +58,7 @@ public final class FamilyService extends AccessibilityService {
         driver=new CallDriver(this);
         visual=new VisualDriver(this);
         live=new WeakReference<>(this);
+        Navigation.of(this).serviceReady();
         House.of(this).checkBattery();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -117,6 +121,7 @@ public final class FamilyService extends AccessibilityService {
             s.awaitingShortcut=true;
             DialGuard current=new DialGuard(s,root);
             s.guard=current;
+            Navigation.of(s).dial(true);
             current.show(()->{
                 if(s.guard!=current)return;
                 if(activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()

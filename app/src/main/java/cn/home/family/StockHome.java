@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -21,7 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** Entry points for the unlocked family page. Neither changes the default HOME role. */
+/** Resolve a trusted destination before the unlocked family page suspends protection. */
 final class StockHome {
     private StockHome() {}
 
@@ -41,7 +42,7 @@ final class StockHome {
     }
 
     /** Cross-profile forwarders, boot placeholders and resolvers are not actual desktops. */
-    private static ComponentName eligible(Activity activity, ResolveInfo result, boolean desktop) {
+    private static ComponentName eligible(Context activity, ResolveInfo result, boolean desktop) {
         ActivityInfo info = result == null ? null : result.activityInfo;
         if (info == null || !info.enabled || !info.exported || info.name == null
                 || info.name.isEmpty() || info.packageName == null || info.packageName.isEmpty()) return null;
@@ -63,7 +64,7 @@ final class StockHome {
         return new ComponentName(pkg, info.name);
     }
 
-    private static Map<ComponentName, ActivityInfo> homes(Activity activity) {
+    private static Map<ComponentName, ActivityInfo> homes(Context activity) {
         Map<ComponentName, ActivityInfo> choices = new LinkedHashMap<>();
         for (ResolveInfo match : activity.getPackageManager().queryIntentActivities(home(), FLAGS)) {
             ComponentName id = eligible(activity, match, true);
@@ -72,7 +73,12 @@ final class StockHome {
         return choices;
     }
 
-    static void open(Activity activity, Consumer<AlertDialog> track) {
+    static boolean isSystemHome(Context context, ComponentName choice) {
+        return choice != null && homes(context).containsKey(choice) && choice.equals(eligible(context,
+                context.getPackageManager().resolveActivity(home().setComponent(choice), FLAGS), true));
+    }
+
+    static void open(Activity activity, Consumer<AlertDialog> track, Consumer<Intent> target) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         try {
             Map<ComponentName, ActivityInfo> choices = homes(activity);
@@ -82,7 +88,7 @@ final class StockHome {
             }
             List<ComponentName> ids = new ArrayList<>(choices.keySet());
             if (ids.size() == 1) {
-                launch(activity, ids.get(0));
+                launch(activity, ids.get(0), target);
                 return;
             }
             // OPPO's stock launcher is first, never selected automatically among multiple homes.
@@ -97,7 +103,7 @@ final class StockHome {
             AlertDialog dialog = new AlertDialog.Builder(activity)
                     .setTitle("临时打开哪个系统桌面？")
                     .setItems(labels, (d, index) -> {
-                        if (((AlertDialog) d).isShowing()) launch(activity, ids.get(index));
+                        if (((AlertDialog) d).isShowing()) launch(activity, ids.get(index), target);
                     })
                     .setNegativeButton("取消", null).show();
             track.accept(dialog);
@@ -106,25 +112,24 @@ final class StockHome {
         }
     }
 
-    private static void launch(Activity activity, ComponentName choice) {
+    private static void launch(Activity activity, ComponentName choice, Consumer<Intent> target) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         try {
             // Explicit intents alone do not prove that the target still handles HOME.
             // Query again after the dialog and pin precisely the component the family chose.
             Intent intent = home().setComponent(choice).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (!homes(activity).containsKey(choice) || !choice.equals(eligible(activity,
-                    activity.getPackageManager().resolveActivity(intent, FLAGS), true))) {
+            if (!isSystemHome(activity, choice)) {
                 Ui.message(activity, "选中的系统桌面已不可用，请重新选择");
                 return;
             }
-            activity.startActivity(intent);
+            target.accept(intent);
         } catch (ActivityNotFoundException | SecurityException e) {
             Ui.message(activity, "系统未允许打开选中的桌面");
         }
     }
 
     /** Opens Android's selection screen only. The family chooses any permanent change there. */
-    static void chooseHome(Activity activity) {
+    static void chooseHome(Activity activity, Consumer<Intent> target) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         try {
             Intent settings = new Intent(Settings.ACTION_HOME_SETTINGS);
@@ -134,7 +139,7 @@ final class StockHome {
                 Ui.message(activity, "系统未提供可用的默认桌面设置入口");
                 return;
             }
-            activity.startActivity(settings.setComponent(id));
+            target.accept(settings.setComponent(id));
         } catch (ActivityNotFoundException | SecurityException e) {
             Ui.message(activity, "系统未允许打开默认桌面设置");
         }

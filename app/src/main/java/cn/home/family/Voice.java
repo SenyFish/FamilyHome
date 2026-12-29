@@ -10,6 +10,7 @@ import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -43,23 +44,33 @@ public final class Voice {
     }
     private static volatile long lastName=-1;
 
-    public static void name(androidx.activity.ComponentActivity activity,Family.Person person) {
+    public static long name(androidx.activity.ComponentActivity activity,Family.Person person) {
         Context app=activity.getApplicationContext();
         long id=sequence.incrementAndGet();
         lastName=id;
+        long tapped=SystemClock.elapsedRealtime();
+        Log.d(TAG,"name request="+id);
         Player.worker.post(()->{
             if(id!=sequence.get())return;
             Player.release();
             if(SpeechVolume.get(app)==0){notice(app,id,"已关闭语音播报");return;}
-            NameAudio.fetch(app,person,new NameAudio.Listener(){
+            NameAudio.fetch(app,person,()->id==sequence.get(),new NameAudio.Listener(){
                 @Override public void ready(short[] frames) {
                     Main.UI.post(()->{
-                        if(id!=sequence.get() || activity.isFinishing() || activity.isDestroyed()
+                        if(id!=sequence.get())return;
+                        if(activity.isFinishing() || activity.isDestroyed()
                                 || !activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-                                || !person.equals(Family.find(app,person.shortcut())))return;
+                                || !person.equals(Family.find(app,person.shortcut()))){
+                            Log.d(TAG,"name no longer visible request="+id);
+                            return;
+                        }
                         Player.worker.post(()->{
                             if(id!=sequence.get())return;
-                            try {Player.start(app,frames,id);}
+                            try {
+                                Player.start(app,frames,id);
+                                if(Player.track!=null)Log.d(TAG,"name started request="+id+" frames="+frames.length
+                                        +" delayMs="+(SystemClock.elapsedRealtime()-tapped));
+                            }
                             catch(IOException|RuntimeException error){Voice.failed(app,id,error);}
                         });
                     });
@@ -67,9 +78,19 @@ public final class Voice {
                 @Override public void failed(){notice(app,id,"桌面备注无法朗读，请检查文字及语音资源");}
             });
         });
+        return id;
     }
+
     static void stopName() {
-        if(sequence.get()==lastName)stop();
+        stopName(lastName);
+    }
+    // The previous page can receive onStop after a tap on the new page.
+    static boolean stopName(long request) {
+        if(request>0 && request==lastName && sequence.compareAndSet(request,request+1)){
+            releaseIfCurrent(request+1);
+            return true;
+        }
+        return false;
     }
     private static void notice(Context app,long id,String text) {
         Main.UI.post(()->{
@@ -125,7 +146,10 @@ public final class Voice {
 
     public static void stop() {
         if (sequence.get() == 0) return;
-        long id = sequence.incrementAndGet();
+        releaseIfCurrent(sequence.incrementAndGet());
+    }
+
+    private static void releaseIfCurrent(long id) {
         Player.worker.post(() -> {
             if (sequence.get() == id) Player.release();
         });
@@ -181,18 +205,24 @@ public final class Voice {
             if (written != samples.length) throw new IOException("AudioTrack wrote " + written + " frames");
             track.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener() {
                 @Override public void onMarkerReached(AudioTrack finished) {
-                    if (finished == track) release();
+                    if (finished == track) {
+                        Log.d(TAG,"completed request="+id+" position="+finished.getPlaybackHeadPosition());
+                        release();
+                    }
                 }
                 @Override public void onPeriodicNotification(AudioTrack unused) {}
             }, worker);
-            // Each final clip ends with 75 ms of silence. Notify inside this silent tail.
+            // All clips end in silence. Leave the last 25 ms for marker delivery.
             int marker = track.setNotificationMarkerPosition(samples.length - RATE / 40);
             if (marker != AudioTrack.SUCCESS) throw new IOException("AudioTrack marker: " + marker);
             manager = app.getSystemService(AudioManager.class);
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(attrs).setWillPauseWhenDucked(true)
                     .setOnAudioFocusChangeListener(change -> {
-                        if (change < 0 && id == sequence.get()) release();
+                        if (change < 0 && id == sequence.get()) {
+                            Log.d(TAG,"audio focus lost request="+id+" change="+change);
+                            release();
+                        }
                     }, worker).build();
             if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 throw new IOException("System declined temporary audio focus");

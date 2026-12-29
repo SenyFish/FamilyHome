@@ -14,6 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * Local PCM cache per contact UUID. Shortcut, desktop label and voice revision
@@ -21,8 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class NameAudio {
     private NameAudio() {}
-    // FHM3 rejects both WeChat-title audio (FHM1) and prefixed desktop labels (FHM2).
-    private static final int MAGIC=0x46484d33;
+    // FHM4 regenerates FHM3 clips whose final syllable could end mid-sound.
+    private static final int MAGIC=0x46484d34;
     private static final int MAX_FRAMES=16_000*60;
     private static final Handler speech;
     private static final ConcurrentHashMap<String,Family.Person> queued=new ConcurrentHashMap<>();
@@ -52,9 +53,24 @@ final class NameAudio {
         }
     }
 
-    static void fetch(Context c,Family.Person p,Listener listener){
+    // Called on the playback worker. A cache hit must not wait behind someone
+    // else's native synthesis, which cannot be preempted by a front-of-queue post.
+    static void fetch(Context c,Family.Person p,BooleanSupplier current,Listener listener){
         Context app=c.getApplicationContext();
+        short[] cached;
+        try {cached=read(app,p);}
+        catch(IOException|RuntimeException ex) {
+            Log.e("FamilyName","未能读取备注语音："+ex.getClass().getSimpleName());
+            listener.failed();
+            return;
+        }
+        if(cached!=null){
+            listener.ready(cached);
+            return;
+        }
         speech.postAtFrontOfQueue(()->{
+            if(!current.getAsBoolean())return;
+            // Recheck the cache in obtain: prepare may have finished meanwhile.
             try {listener.ready(obtain(app,p));}
             catch(IOException|RuntimeException|LinkageError ex){
                 Log.e("FamilyName","未能读取或生成备注语音："+ex.getClass().getSimpleName());

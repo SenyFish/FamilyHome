@@ -20,6 +20,9 @@ final class NameSynth implements AutoCloseable {
     private static final int SOURCE_RATE = 44_100;
     private static final int RATE = 16_000;
     private static final int FRAME = RATE / 100;
+    // Play silence through the same track while a standby speaker wakes up.
+    static final int LEAD_FRAMES = 12 * FRAME;
+    static final int TAIL_FRAMES = 16 * FRAME;
     private static final int TAPS = 64;
     private static final float[][] FILTER = filterBank();
     private OfflineTts engine;
@@ -38,7 +41,7 @@ final class NameSynth implements AutoCloseable {
             vits.setTokens(TOKENS);
             vits.setLexicon(LEXICON);
             vits.setNoiseScale(0.52f);
-            vits.setNoiseScaleW(0.59f);
+            vits.setNoiseScaleW(0.36f);
             OfflineTtsModelConfig model = new OfflineTtsModelConfig();
             model.setVits(vits);
             model.setNumThreads(1);
@@ -46,6 +49,9 @@ final class NameSynth implements AutoCloseable {
             model.setDebug(false);
             OfflineTtsConfig config = new OfflineTtsConfig();
             config.setModel(model);
+            // sherpa splits at both commas. Synthesize both pauses and the label
+            // together, otherwise the pauses never reach the name's duration model.
+            config.setMaxNumSentences(3);
             OfflineTts opened = new OfflineTts(assets, config);
             try {
                 if (opened.sampleRate() != SOURCE_RATE || opened.numSpeakers() != 1) {
@@ -62,13 +68,9 @@ final class NameSynth implements AutoCloseable {
 
     synchronized short[] speak(String name) throws IOException {
         if (engine == null) throw new IOException("内置语音引擎已关闭");
-        String sentence = sentence(name);
+        Prompt input = prompt(name);
         try {
-            // Melo can cut off an isolated syllable. Use only unvoiced pause tokens
-            // for its left context and let one-character labels finish more slowly.
-            boolean single = sentence.length() == 2; // one BMP character and the stop
-            String pause = single ? "……………" : "………";
-            GeneratedAudio audio = engine.generate(pause + sentence, 0, single ? 0.70f : 0.78f);
+            GeneratedAudio audio = engine.generate(input.text(), 0, input.speed());
             if (audio == null) throw new IOException("语音引擎没有返回声音");
             return pcm(audio.getSamples(), audio.getSampleRate());
         } catch (RuntimeException | LinkageError e) {
@@ -83,7 +85,17 @@ final class NameSynth implements AutoCloseable {
         if (opened != null) opened.release();
     }
 
-    static String sentence(String name) throws IOException {
+    record Prompt(String text, float speed) {}
+
+    static Prompt prompt(String name) throws IOException {
+        String label = normalize(name);
+        // A full stop can cut off the last vowel in short names. Commas give
+        // Melo a natural pause without adding any spoken words to the label.
+        if (label.length() == 1) return new Prompt("……………" + label + "。", 0.70f);
+        return new Prompt("…，" + label + "，……。", label.length() == 2 ? 0.72f : 0.78f);
+    }
+
+    static String normalize(String name) throws IOException {
         if (name == null || name.length() > 256) throw new IOException("称呼为空或过长");
         StringBuilder text = new StringBuilder();
         boolean separate = false;
@@ -112,7 +124,7 @@ final class NameSynth implements AutoCloseable {
             text.appendCodePoint(cp);
         }
         if (spoken == 0) throw new IOException("称呼没有可读文字");
-        return text.append('。').toString();
+        return text.toString();
     }
 
     private static boolean decoration(int cp) {
@@ -167,8 +179,8 @@ final class NameSynth implements AutoCloseable {
         }
         if (!Double.isFinite(peak) || peak < 0.001) throw new IOException("称呼语音为空或失真");
 
-        // Match the fixed announcements: 10 ms RMS detection, soft consonant margins,
-        // 0.146 voiced RMS, 0.88 peak, 5 ms fades and 100 ms of trailing silence.
+        // Match the fixed announcements: 10 ms RMS detection, 0.146 voiced RMS,
+        // 0.88 peak and 5 ms fades. Keep faint consonants outside the RMS gate.
         double[] power = new double[signal.length / FRAME];
         double loudest = 0;
         for (int i = 0; i < power.length; i++) {
@@ -191,14 +203,15 @@ final class NameSynth implements AutoCloseable {
         }
         if (count < 12 || last - first < 25) throw new IOException("称呼语音过短或无法辨认");
         int from = Math.max(0, (first - 6) * FRAME);
-        int end = Math.min(signal.length, (last + 5) * FRAME);
+        // A Mandarin final can continue quietly after the last detected frame.
+        int end = Math.min(signal.length, (last + 1 + 10) * FRAME);
         double gain = 32767 * Math.min(0.146 / Math.sqrt(total / count), 0.88 / peak);
         int length = end - from;
-        short[] result = new short[length + RATE / 10];
+        short[] result = new short[LEAD_FRAMES + length + TAIL_FRAMES];
         int ramp = RATE / 200 - 1;
         for (int i = 0; i < length; i++) {
             int edge = Math.min(i, length - 1 - i);
-            result[i] = (short) Math.round(signal[from + i] * gain * Math.min(ramp, edge) / ramp);
+            result[LEAD_FRAMES + i] = (short) Math.round(signal[from + i] * gain * Math.min(ramp, edge) / ramp);
         }
         return result;
     }

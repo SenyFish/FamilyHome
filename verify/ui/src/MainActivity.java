@@ -60,7 +60,7 @@ public final class MainActivity extends Lab {
         mismatch.setChecked(prefs().getBoolean("wrong_title",false));
         mismatch.setOnCheckedChangeListener((v,on)->prefs().edit().putBoolean("wrong_title",on).apply());
         add(body,mismatch,48);
-        add(body,action("请求添加家人甲到默认桌面", PURPLE,WHITE,v -> pin()),54);
+        add(body,action("请求添加家人甲到默认桌面", PURPLE,WHITE,v -> pin(ID, TITLE)),54);
         pinStatus=label("",15,INK); add(body,pinStatus,34);
         actionStatus=label("",15,TEAL); add(body,actionStatus,42);
         add(body,action("手动打开练习页",TEAL,WHITE,v -> startActivity(new Intent(this,ChatActivity.class))),51);
@@ -69,6 +69,8 @@ public final class MainActivity extends Lab {
             prefs().edit().remove("video").remove("voice").remove("last").apply();
             summary.setText(countSummary());
         }),49);
+        add(body,action("排序测试：添加家人乙", PURPLE,WHITE,
+                v -> pin("offline-ui-family-b", "家人乙")),54);
         setContentView(scroll);
     }
 
@@ -82,7 +84,7 @@ public final class MainActivity extends Lab {
         pinStatus.setText(pinned?"系统已收录该快捷方式":"系统暂未收录该快捷方式");
     }
 
-    private void pin() {
+    private void pin(String id, String title) {
         ShortcutManager manager=getSystemService(ShortcutManager.class);
         if (!manager.isRequestPinShortcutSupported()) {
             actionStatus.setText("默认桌面不支持添加快捷方式");
@@ -90,9 +92,9 @@ public final class MainActivity extends Lab {
         }
         Intent open=new Intent(this,ChatActivity.class).setAction(Intent.ACTION_VIEW)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        ShortcutInfo item=new ShortcutInfo.Builder(this,ID)
+        ShortcutInfo item=new ShortcutInfo.Builder(this,id)
                 .setActivity(new ComponentName(this,MainActivity.class))
-                .setShortLabel(TITLE).setLongLabel(TITLE)
+                .setShortLabel(title).setLongLabel(title)
                 .setIcon(Icon.createWithResource(this,R.drawable.lab_icon))
                 .setIntent(open).build();
         boolean sent=manager.requestPinShortcut(item,null);

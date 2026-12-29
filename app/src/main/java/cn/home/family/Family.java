@@ -81,6 +81,14 @@ final class Family {
         NameAudio.remove(c,person);
     }
 
+    static void move(Context c,List<Person> shown,int from,int to) {
+        List<Person> people=all(c);
+        if(!people.equals(shown))throw new IllegalStateException("家人列表已变化，请重新排序");
+        if(from==to)return;
+        people.add(to,people.remove(from));
+        store(c,people);
+    }
+
     static void first(Context c,Person p) {
         List<Person> a=all(c);
         if (!a.remove(p)) throw new IllegalStateException("家人列表已变化，请重新打开");

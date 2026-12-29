@@ -28,12 +28,22 @@ public final class HomeActivity extends ComponentActivity {
     private ImageView wifi,plug;
     private LinearLayout apps,family,clockButton,dateButton;
     private ScrollView shell;
+    private long nameRequest;
+    private boolean openedByIcon;
+
+    static boolean launcherIcon(Intent intent) {
+        return intent!=null && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && !intent.hasCategory(Intent.CATEGORY_HOME)
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)==0;
+    }
     private final ConnectivityManager.NetworkCallback connectivity = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network n) { runOnUiThread(HomeActivity.this::refreshNetwork); }
         @Override public void onLost(Network n) { runOnUiThread(HomeActivity.this::refreshNetwork); }
     };
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        openedByIcon=state==null && launcherIcon(getIntent());
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 FamilyService.cancelOnHome();
@@ -112,6 +122,7 @@ public final class HomeActivity extends ComponentActivity {
         apps=row(this);
         page.addView(apps,size(FULL,px(this,Math.max(116,Math.min(148,w/3)))));
         family=column(this);
+        family.setMotionEventSplittingEnabled(false);
         page.addView(family,top(this,18));
         setContentView(shell);
         insets(this,shell,false);
@@ -157,9 +168,10 @@ public final class HomeActivity extends ComponentActivity {
         int w=getResources().getConfiguration().screenWidthDp;
         int h=getResources().getConfiguration().screenHeightDp;
         int side=Math.max(82,Math.min(people.size()==1?142:102,Math.min((w-82)/2,h/5)));
+        FamilyOrder order=new FamilyOrder(shell,people,this::populate);
         for(Family.Person person:people) {
             if(family.getChildCount()>0) gap(family,12);
-            family.addView(contact(person,side,practice),size(FULL,px(this,side+55)));
+            family.addView(contact(person,side,practice,order),size(FULL,px(this,side+55)));
         }
         if(people.isEmpty()) {
             LinearLayout add=row(this);
@@ -172,8 +184,10 @@ public final class HomeActivity extends ComponentActivity {
             family.addView(add,size(FULL,px(this,100)));
         }
     }
-    private LinearLayout contact(Family.Person person,int side,boolean practice) {
+    private LinearLayout contact(Family.Person person,int side,boolean practice,FamilyOrder order) {
         LinearLayout card=row(this);
+        // A second finger during a reorder must never hit the video button.
+        card.setMotionEventSplittingEnabled(false);
         card.setBackground(shape(this,0xfff7faf9,24));
         pad(card,10,10);
 
@@ -191,8 +205,9 @@ public final class HomeActivity extends ComponentActivity {
         gap(speaker,4);
         speaker.addView(fitted(this,person.name(),13,23,NAVY),size(FULL,px(this,29)));
         speaker.setContentDescription("播报桌面备注，"+person.name());
-        touch(speaker,0xfff7faf9,18,v->Voice.name(this,person));
+        touch(speaker,0xfff7faf9,18,v->nameRequest=Voice.name(this,person));
         card.addView(speaker,flex(FULL));
+        order.bindHome(card,speaker);
         gap(card,12);
 
         LinearLayout video=column(this);
@@ -256,7 +271,8 @@ public final class HomeActivity extends ComponentActivity {
         populate();
         refresh();
         House.of(this).onHome(this);
-        Navigation.restoreAfterStart(this);
+        Navigation.of(this).enter(openedByIcon);
+        openedByIcon=false;
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(connectivity);
     }
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -265,13 +281,15 @@ public final class HomeActivity extends ComponentActivity {
     }
 
     @Override protected void onPause() {
-        Voice.stopName();
+        Voice.stopName(nameRequest);
         House.of(this).left(this);
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(connectivity);
         super.onPause();
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        setIntent(i);
+        openedByIcon=launcherIcon(i);
         shell.scrollTo(0,0);
         FamilyService.cancelOnHome();
     }

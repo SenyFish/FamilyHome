@@ -77,7 +77,7 @@ public final class StockHomeTest {
     }
 
     private void open() {
-        StockHome.open(activity, dialog -> chooser = dialog);
+        StockHome.open(activity, dialog -> chooser = dialog, activity::startActivity);
     }
 
     private Intent next() { return shadowOf(activity).getNextStartedActivity(); }
@@ -155,7 +155,7 @@ public final class StockHomeTest {
 
     @Test public void chooseHomeOnlyOpensTheSystemSelectionPage() {
         ComponentName target = install("com.android.settings", "HomeSettings", false, a -> {});
-        StockHome.chooseHome(activity);
+        StockHome.chooseHome(activity, activity::startActivity);
         Intent launched = next();
         assertNotNull(launched);
         assertEquals(target, launched.getComponent());
@@ -166,7 +166,7 @@ public final class StockHomeTest {
 
     @Test public void noImplicitSettingsLaunchWhenNoTrustedSettingsPageExists() {
         install("example.fake", "Settings", false, a -> a.applicationInfo.flags &= ~ApplicationInfo.FLAG_SYSTEM);
-        StockHome.chooseHome(activity);
+        StockHome.chooseHome(activity, activity::startActivity);
         assertNull(next());
         assertTrue(ShadowToast.getTextOfLatestToast().contains("设置入口"));
     }

@@ -100,6 +100,29 @@ public class PhotoGateTest {
         assertFalse(Family.photo(app,person).exists());
     }
 
+    @Test public void settingsStoppingAfterAnAvatarTapCannotCancelHomeSpeech() throws Exception {
+        NameAudio.store(app,person,new short[8000]);
+        SpeechVolume.set(app,0); // Exercise the UI and ownership without device audio.
+        try(ActivityController<FamilySettings> settings=Robolectric.buildActivity(FamilySettings.class).setup();
+            ActivityController<HomeActivity> home=Robolectric.buildActivity(HomeActivity.class)){
+            enter(pin);
+            assertTrue(named(settings.get().getWindow().getDecorView(),"管理").performClick());
+            shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(2);
+            long preview=org.robolectric.util.ReflectionHelpers.getField(settings.get(),"nameRequest");
+            assertTrue(preview>0);
+            settings.pause();
+            home.setup();
+            View label=named(home.get().getWindow().getDecorView(),person.name());
+            assertTrue(((View)label.getParent()).performClick());
+            long tap=org.robolectric.util.ReflectionHelpers.getField(home.get(),"nameRequest");
+            assertTrue(tap>preview);
+            settings.stop();
+            assertFalse(Voice.stopName(preview));
+            assertTrue(Voice.stopName(tap));
+            assertFalse(Voice.stopName(tap));
+        }
+    }
+
     @Test public void returningFromPickerAndCancellingPinNeverReadsImage() throws Exception {
         try(ActivityController<FamilySettings> c=Robolectric.buildActivity(FamilySettings.class).setup()) {
             int request=openPicker(c.get());

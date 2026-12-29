@@ -10,6 +10,7 @@ import android.util.Log;
 import java.lang.ref.WeakReference;
 
 public final class House extends Application {
+    Navigation navigation;
     BatteryLevel level = new BatteryLevel(-1,false);
     private WeakReference<HomeActivity> home = new WeakReference<>(null);
     private WeakReference<ChargeActivity> alert = new WeakReference<>(null);
@@ -39,6 +40,7 @@ public final class House extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        navigation = new Navigation(this);
         IntentFilter events = new IntentFilter();
         events.addAction(Intent.ACTION_BATTERY_CHANGED);
         events.addAction(Intent.ACTION_TIME_TICK);
@@ -49,6 +51,7 @@ public final class House extends Application {
         events.addAction(Intent.ACTION_SCREEN_ON);
         BroadcastReceiver status = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent intent) {
+                if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) navigation.unlocked();
                 if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
                     level=BatteryLevel.from(intent);
                     if (level.rearm(threshold())) {
@@ -84,7 +87,7 @@ public final class House extends Application {
     }
     void left(ChargeActivity a) { if(alert.get()==a) alert.clear(); }
     void checkBattery() {
-        if (!level.low(threshold()) || prefs().getBoolean("charge_shown",false) || alertStarting || alert.get()!=null) return;
+        if (navigation.temporary() || !level.low(threshold()) || prefs().getBoolean("charge_shown",false) || alertStarting || alert.get()!=null) return;
         HomeActivity h=home.get();
         FamilyService s=FamilyService.current();
         if (h==null && s==null) return;

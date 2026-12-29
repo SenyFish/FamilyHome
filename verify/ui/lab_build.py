@@ -1,6 +1,7 @@
 """Create an isolated launcher and a non-networked UI exercise app. Never installs either."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 import os
 import shutil
 import subprocess
@@ -15,6 +16,26 @@ def replace(path, old, new):
     if old not in contents:
         raise ValueError(f"{path.name} no longer contains {old!r}")
     path.write_text(contents.replace(old,new),encoding="utf-8")
+
+def verify_pair(desktop, fixture):
+    tools=Path(os.environ["ANDROID_HOME"])/"build-tools/37.0.0"
+    for path, package in [(desktop, "cn.home.family.qa"), (fixture, "cn.home.preview.chat")]:
+        actual=subprocess.check_output([tools/"aapt2", "dump", "packagename", path],
+                                       text=True).strip()
+        if actual != package:
+            raise ValueError(f"Expected {package}, found {actual} in {path.name}")
+        with ZipFile(path) as apk:
+            dex=b"".join(apk.read(name) for name in apk.namelist()
+                         if name.startswith("classes") and name.endswith(".dex"))
+        if any(s in dex for s in (b"com.tencent.mm", b"com[.]tencent[.]mm", b"com/tencent/mm")):
+            raise ValueError(f"Production chat target in {path.name}")
+        receiver=b"Lcn/home/preview/chat/CallReceiver;"
+        activity=b"Lcn/home/preview/chat/plugin/voip/ui/VideoActivity;"
+        if path == fixture:
+            if receiver not in dex or activity not in dex:
+                raise ValueError("Missing offline call fixture")
+        elif receiver in dex or b"cn.home.preview.chat" not in dex:
+            raise ValueError("Desktop and offline fixture are not isolated")
 
 with TemporaryDirectory(prefix="family-home-test-") as tmp:
     work=Path(tmp)
@@ -41,7 +62,9 @@ with TemporaryDirectory(prefix="family-home-test-") as tmp:
     subprocess.run([sys.executable,str(fixture/"build.py")],cwd=fixture,check=True)
     wrapper=["cmd.exe","/c","gradlew.bat"] if os.name=="nt" else ["sh","gradlew"]
     subprocess.run([*wrapper,"--console=plain",":app:assembleDebug"],cwd=desktop,check=True)
+    launcher=app/"build/outputs/apk/debug/app-debug.apk"
+    verify_pair(launcher,fixture/"scenario.apk")
     RESULT.mkdir(parents=True,exist_ok=True)
     shutil.copy2(fixture/"scenario.apk",RESULT)
-    shutil.copy2(app/"build/outputs/apk/debug/app-debug.apk",RESULT/"desktop-qa.apk")
+    shutil.copy2(launcher,RESULT/"desktop-qa.apk")
     print(f"UI testing only: {RESULT}")

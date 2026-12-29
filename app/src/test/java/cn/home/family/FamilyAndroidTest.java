@@ -162,10 +162,10 @@ public class FamilyAndroidTest {
         assertThrows(java.io.IOException.class,()->NameAudio.store(app,edit,sample));
     }
 
-    @Test public void rejectsBothWeChatAndPrefixedRemarkRecordingsAfterUpgrade() throws Exception {
+    @Test public void oldRecordingsIncludingClippedRemarksAreRegeneratedAfterUpgrade() throws Exception {
         Family.put(app,one);
         short[] sample=new short[1200];
-        for(int oldFormat:new int[]{0x46484d31,0x46484d32}){
+        for(int oldFormat:new int[]{0x46484d31,0x46484d32,0x46484d33}){
             NameAudio.store(app,one,sample);
             try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(NameAudio.file(app,one),"rw")){
                 // Keep the same digest and payload to isolate the format check.
@@ -175,6 +175,21 @@ public class FamilyAndroidTest {
         }
         NameAudio.store(app,one,sample);
         assertArrayEquals(sample,NameAudio.read(app,one));
+        Family.remove(app,one);
+    }
+
+    @Test public void cachedTapReadsImmediatelyWithoutWaitingForTheSynthesizer() throws Exception {
+        Family.put(app,one);
+        short[] sample=new short[8000];
+        sample[3000]=1234;
+        NameAudio.store(app,one,sample);
+        List<short[]> received=new ArrayList<>();
+        NameAudio.fetch(app,one,()->true,new NameAudio.Listener(){
+            @Override public void ready(short[] frames){received.add(frames);}
+            @Override public void failed(){fail("Cached speech failed");}
+        });
+        assertEquals(1,received.size());
+        assertArrayEquals(sample,received.get(0));
         Family.remove(app,one);
     }
 

@@ -6,42 +6,49 @@ import java.io.IOException;
 import java.util.Arrays;
 
 import static org.junit.Assert.*;
+import static cn.home.family.NameSynth.LEAD_FRAMES;
+import static cn.home.family.NameSynth.TAIL_FRAMES;
 
 public class NameSynthTest {
     @Test public void speaksTheFullNameIncludingDigitsAndLetters() throws IOException {
-        assertEquals("林青禾。", NameSynth.sentence("林青禾"));
-        assertEquals("大女儿。", NameSynth.sentence("🌸大女儿❤️"));
-        assertEquals("二姐零八。", NameSynth.sentence("👨‍👩‍👧‍👦２姐0８👍🏽"));
-        assertEquals("小云三号。", NameSynth.sentence("小云（3号）"));
-        assertEquals("lily chen阿姨。", NameSynth.sentence("Ｌｉｌｙ Chen · 阿姨"));
-        assertEquals("曾小云。", NameSynth.sentence("曾小云"));
-        assertEquals("单小雨。", NameSynth.sentence("单小雨"));
-        assertEquals("单身。", NameSynth.sentence("单身"));
+        assertEquals("林青禾", NameSynth.normalize("林青禾"));
+        assertEquals("大女儿", NameSynth.normalize("🌸大女儿❤️"));
+        assertEquals("二姐零八", NameSynth.normalize("👨‍👩‍👧‍👦２姐0８👍🏽"));
+        assertEquals("小云三号", NameSynth.normalize("小云（3号）"));
+        assertEquals("lily chen阿姨", NameSynth.normalize("Ｌｉｌｙ Chen · 阿姨"));
+        assertEquals("曾小云", NameSynth.normalize("曾小云"));
+        assertEquals("单小雨", NameSynth.normalize("单小雨"));
+        assertEquals("单身", NameSynth.normalize("单身"));
     }
 
     @Test public void neverAddsOrStripsWordsFromTheDesktopRemark() throws IOException {
-        assertEquals("妈。", NameSynth.sentence("❤妈"));
-        assertEquals("小女儿。", NameSynth.sentence("小女儿"));
-        assertEquals("这是我的家。", NameSynth.sentence("这是我的家"));
+        assertEquals("妈", NameSynth.normalize("❤妈"));
+        assertEquals("小女儿", NameSynth.normalize("小女儿"));
+        assertEquals("这是我的家", NameSynth.normalize("这是我的家"));
+    }
+
+    @Test public void givesShortNamesRoomToFinishWithoutSpeakingExtraWords() throws IOException {
+        assertEquals(new NameSynth.Prompt("……………周。", 0.70f), NameSynth.prompt("周"));
+        assertEquals(new NameSynth.Prompt("…，小焕，……。", 0.72f), NameSynth.prompt("🌸小焕。"));
+        assertEquals(new NameSynth.Prompt("…，大女儿，……。", 0.78f), NameSynth.prompt("大女儿"));
     }
 
     @Test public void rejectsIncompleteOrUnreadableTextWithoutDisclosingIt() {
         String[] invalid = {null, "", " … ", "⭐😊", "兙", "张𠮷", "小林é", "乔\u0000安",
                 "李\u202e四", "小\uD83D云", "吴あ姨", "😊".repeat(128) + "小云", "林".repeat(65)};
         for (String name : invalid) {
-            IOException e = assertThrows(IOException.class, () -> NameSynth.sentence(name));
+            IOException e = assertThrows(IOException.class, () -> NameSynth.normalize(name));
             if (name != null && !name.isEmpty()) assertFalse(e.getMessage().contains(name));
         }
     }
 
     @Test public void outputIsLevelledResampledFadedAndPadded() throws IOException {
         short[] audio = NameSynth.pcm(tone(0.07, 800), 44_100);
-        assertEquals(17_600, audio.length);
-        assertEquals(0, audio[0]);
-        assertEquals(0, audio[15_999]);
-        for (int i = 16_000; i < audio.length; i++) assertEquals(0, audio[i]);
+        assertEquals(1_920 + 16_000 + 2_560, audio.length);
+        for (int i = 0; i <= LEAD_FRAMES; i++) assertEquals(0, audio[i]);
+        for (int i = LEAD_FRAMES + 15_999; i < audio.length; i++) assertEquals(0, audio[i]);
         double power = 0;
-        for (int i = 0; i < 16_000; i++) power += (double) audio[i] * audio[i];
+        for (int i = LEAD_FRAMES; i < LEAD_FRAMES + 16_000; i++) power += (double) audio[i] * audio[i];
         assertEquals(0.146, Math.sqrt(power / 16_000) / 32767, 0.003);
     }
 
@@ -52,8 +59,8 @@ public class NameSynthTest {
         short[] resampled = NameSynth.pcm(voice, 44_100);
         double speech = 0, alias = 0;
         for (int i = 160; i < 15_840; i++) {
-            speech += resampled[i] * Math.sin(2 * Math.PI * 1000 * i / 16_000);
-            alias += resampled[i] * Math.sin(2 * Math.PI * 4000 * i / 16_000);
+            speech += resampled[LEAD_FRAMES+i] * Math.sin(2 * Math.PI * 1000 * i / 16_000);
+            alias += resampled[LEAD_FRAMES+i] * Math.sin(2 * Math.PI * 4000 * i / 16_000);
         }
         assertTrue(speech > 0);
         assertTrue(Math.abs(alias / speech) < 0.001);
@@ -63,7 +70,8 @@ public class NameSynthTest {
         float[] speech = new float[44_100 * 3];
         System.arraycopy(tone(0.2, 750), 0, speech, 44_100, 44_100);
         short[] pcm = NameSynth.pcm(speech, 44_100);
-        assertTrue(pcm.length >= 19_200 && pcm.length <= 19_680);
+        int retained = pcm.length - LEAD_FRAMES - TAIL_FRAMES;
+        assertTrue(retained >= 18_560 && retained <= 18_880);
         for (short s : pcm) assertTrue(Math.abs((int) s) <= 28835);
     }
 
@@ -74,8 +82,20 @@ public class NameSynthTest {
         System.arraycopy(tone(0.2, 750), 0, speech, 44_100, 44_100);
         short[] pcm = NameSynth.pcm(speech, 44_100);
         int audible = 0;
-        for (int i = 200; i < 700; i++) if (Math.abs(pcm[i]) >= 10) audible++;
+        for (int i = 200; i < 700; i++) if (Math.abs(pcm[LEAD_FRAMES+i]) >= 10) audible++;
         assertTrue("The quiet onset must survive trimming", audible > 280);
+    }
+
+    @Test public void keepsAQuietNasalEndingBeforeTheSilentTail() throws IOException {
+        float[] speech = new float[44_100 * 2];
+        System.arraycopy(tone(0.2, 750), 0, speech, 0, 44_100);
+        // A quiet 90 ms final below the -40 dB trim threshold, then a long pause.
+        System.arraycopy(tone(0.001, 250), 0, speech, 44_100, 3969);
+        short[] pcm = NameSynth.pcm(speech, 44_100);
+        int audible = 0;
+        for (int i = 16_960; i < 17_360; i++) if (Math.abs(pcm[LEAD_FRAMES+i]) >= 10) audible++;
+        assertTrue("The final must still be present 60–85 ms after the vowel", audible > 240);
+        for (int i = pcm.length - TAIL_FRAMES; i < pcm.length; i++) assertEquals(0, pcm[i]);
     }
 
     @Test public void rejectsWrongFormatAndEmptyOrDamagedAudio() {
