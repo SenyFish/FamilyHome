@@ -136,7 +136,10 @@ final class Navigation {
                     if (worker != null || RecentsControl.requested(app)) stop();
                     return;
                 }
-                if (saved != null) markStock(null);
+                if (saved != null) {
+                    markStock(null);
+                    main.post(() -> FamilyService.prepareControls(null));
+                }
                 if (worker == null) {
                     starting = true;
                     start();

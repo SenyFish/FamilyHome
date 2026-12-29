@@ -127,7 +127,7 @@ final class CallFlow {
     boolean expired(long now) { return now >= deadline; }
     void emptyChatWindow() {
         if (phase == Phase.CHAT && !sawChatContent) {
-            whyWaiting = "微信未提供控件，请在系统无障碍中开启随选朗读后演练";
+            whyWaiting = "微信未提供控件，请检查随选朗读连接和微信版本";
         }
     }
 

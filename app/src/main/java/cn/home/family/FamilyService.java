@@ -14,11 +14,13 @@ import android.view.accessibility.AccessibilityEvent;
 import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class FamilyService extends AccessibilityService {
     private static volatile WeakReference<FamilyService> live=new WeakReference<>(null);
     private CallDriver driver;
     private VisualDriver visual;
+    private SelectToSpeak reader;
     private DialGuard guard;
     private boolean awaitingShortcut;
     private boolean userCancelled;
@@ -45,6 +47,15 @@ public final class FamilyService extends AccessibilityService {
         return guard!=null && guard.key(e);
     }
     static FamilyService current() { return live.get(); }
+    static void prepareControls(Consumer<String> done) {
+        FamilyService service=current();
+        if(service!=null && service.reader!=null) service.reader.ensure(done);
+        else if(done!=null) done.accept("请先开启家人桌面的无障碍服务");
+    }
+    static String readerStatus() {
+        FamilyService service=current();
+        return service==null || service.reader==null ? "家人桌面无障碍未连接" : service.reader.status();
+    }
     boolean isDialing() { return guard!=null || (driver!=null && driver.active()) || (visual!=null && visual.active()); }
 
     @Override protected void onServiceConnected() {
@@ -58,8 +69,11 @@ public final class FamilyService extends AccessibilityService {
         }
         driver=new CallDriver(this);
         visual=new VisualDriver(this);
+        if(reader!=null)reader.close();
+        reader=new SelectToSpeak(this);
         live=new WeakReference<>(this);
         Navigation.of(this).serviceReady();
+        reader.ensure(null);
         House.of(this).checkBattery();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -79,6 +93,7 @@ public final class FamilyService extends AccessibilityService {
     }
     private void release() {
         if(live.get()==this) live.clear();
+        if(reader!=null)reader.close();
         abort("微信通话辅助已关闭");
     }
     static void cancelOnHome() {
@@ -118,20 +133,30 @@ public final class FamilyService extends AccessibilityService {
             }
             Voice.stop();
             boolean root=House.of(s).prefs().getBoolean(VisualDriver.KEY,false);
+            boolean needsReader=!root && WeChat81.supported(activity);
             s.userCancelled=false;
             s.awaitingShortcut=true;
             DialGuard current=new DialGuard(s,root);
             s.guard=current;
             Navigation.of(s).dial(true);
-            current.show(()->{
-                if(s.guard!=current)return;
+            Consumer<String> start=error->{
+                // A pending system permission or binding must never resume a cancelled call.
+                if(s.guard!=current || current()!=s || !s.awaitingShortcut)return;
                 if(activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()
-                        || House.of(activity).rehearsal()!=rehearsal || !Apps.hasNetwork(activity)) {
+                        || House.of(activity).rehearsal()!=rehearsal || !Apps.hasNetwork(activity)
+                        || House.of(activity).prefs().getBoolean(VisualDriver.KEY,false)!=root
+                        || activity.getSystemService(AudioManager.class).getMode()!=AudioManager.MODE_NORMAL) {
                     s.cancelGuard(current,"桌面或网络已变化，已停止拨号");
                     return;
                 }
+                if(error!=null) { s.report(false,rehearsal,error); return; }
                 CallDriver.Result callback=(ok,msg)->s.report(ok,rehearsal,msg);
                 try {
+                    if(needsReader && (!launcher.hasShortcutHostPermission()
+                            || !person.equals(Family.find(activity,person.shortcut())))) {
+                        s.report(false,rehearsal,"桌面或家人资料已变化，没有拨出");
+                        return;
+                    }
                     Runnable launch=()->{
                         if(s.guard!=current)throw new IllegalStateException("已取消拨号");
                         s.awaitingShortcut=false;
@@ -148,6 +173,15 @@ public final class FamilyService extends AccessibilityService {
                 } catch(RuntimeException e) {
                     s.abort("未能启动微信快捷方式，请重新绑定");
                     android.util.Log.e("FamilyGuard","快捷方式启动失败 "+e.getClass().getSimpleName());
+                }
+            };
+            current.show(()->{
+                if(s.guard!=current)return;
+                if(needsReader) s.reader.ensure(start);
+                else {
+                    // Other WeChat versions can expose their controls independently.
+                    if(!root)s.reader.ensure(null);
+                    start.accept(null);
                 }
             });
         } catch (RuntimeException e) {

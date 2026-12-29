@@ -236,7 +236,7 @@ public final class FamilySettings extends ComponentActivity {
         if(!unlocked||isWriting)return;
         if(!root){chooseRoot(true);return;}
         track(new AlertDialog.Builder(this).setTitle("微信视频通话")
-                .setMessage("当前使用 Root 识别。切换后只读取微信控件，部分手机无法拨号。")
+                .setMessage("切换后不截屏。家人桌面会用 Root 自动开启系统「随选朗读」，该服务可以读取屏幕内容。")
                 .setPositiveButton("改用无障碍控件",(d,i)->chooseRoot(false)).setNegativeButton("取消",null).show());
     }
     private void showStatus(){
@@ -247,6 +247,9 @@ public final class FamilySettings extends ComponentActivity {
                 PackageInfo info=getPackageManager().getPackageInfo(app.pkg,0);
                 summary.append(app.launchIntent(this)!=null ? info.versionName : "不可用");
             } catch (PackageManager.NameNotFoundException error) { summary.append("未安装"); }
+        }
+        if(!House.of(this).prefs().getBoolean(VisualDriver.KEY,false)) {
+            summary.append("\n随选朗读  ").append(FamilyService.readerStatus());
         }
         appendCallStatus(summary,House.of(this).prefs());
         track(new AlertDialog.Builder(this).setTitle("设备状态").setMessage(summary.toString())
@@ -360,6 +363,11 @@ public final class FamilySettings extends ComponentActivity {
         if(!enable){
             House.of(this).prefs().edit().putBoolean(VisualDriver.KEY,false).apply();
             drawSettings();
+            FamilyService.prepareControls(error->{
+                if(unlocked && !isFinishing() && !isDestroyed()
+                        && !House.of(this).prefs().getBoolean(VisualDriver.KEY,false))
+                    message(this,error==null?"随选朗读已连接，请先演练":error);
+            });
             return;
         }
         track(new AlertDialog.Builder(this).setTitle("启用 Root 识别？")

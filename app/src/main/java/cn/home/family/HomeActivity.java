@@ -306,6 +306,7 @@ public final class HomeActivity extends ComponentActivity {
         refresh();
         House.of(this).onHome(this);
         Navigation.of(this).enter(openedByIcon);
+        FamilyService.prepareControls(null);
         openedByIcon=false;
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(connectivity);
     }
