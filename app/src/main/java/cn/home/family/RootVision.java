@@ -25,6 +25,7 @@ final class RootVision {
     private static final String CHANGED="未核对到完整微信备注，已停止操作";
     private static final String HEADER="没有识别到微信单聊标题栏";
     private static final String PLUS="没有核对到输入栏的加号，请收起键盘";
+    private static final String OPEN_COMPOSER="没有核对到面板展开后的输入栏";
     private static final String GRID="没有核对到相册、拍摄和视频通话";
     private static final String CHOICES="没有同时识别到视频通话、语音通话和取消";
     private static final double WORD_MIN=.86, NAME_MIN=.88;
@@ -51,10 +52,11 @@ final class RootVision {
                         heading=toolbar();
                         if(heading) {
                             Mask name=area(150,125,930,246);
-                            identity=name!=null&&Math.abs(name.cx()-540)<=76&&Math.abs(name.cy()-192)<21
-                                    &&name.x>150&&name.x+name.w<930&&name.h<96&&name.y>125
-                                    &&name.y+name.h<246&&Ink.score(name,title)>=NAME_MIN;
-                            if(name!=null)name.erase();
+                            try {
+                                identity=name!=null&&Math.abs(name.cx()-540)<=76&&Math.abs(name.cy()-192)<21
+                                        &&name.x>150&&name.x+name.w<930&&name.h<96&&name.y>125
+                                        &&name.y+name.h<246&&Ink.matches(name,title,NAME_MIN);
+                            } finally {if(name!=null)name.erase();}
                             found=identity?View.missing(phase==Phase.CHOICES?CHOICES:PLUS):View.mismatch(CHANGED);
                         }
                     }
@@ -63,7 +65,10 @@ final class RootVision {
                 // Above the grid only the extreme right-hand composer control strip is considered.
                 if(y>=1310&&y<1475) {
                     read(y,845,1080);
-                    if(y==1474)open=composer(1310,1475);
+                    if(y==1474) {
+                        open=composer(1310,1475);
+                        if(open==null&&phase==Phase.PANEL)found=View.missing(OPEN_COMPOSER);
+                    }
                 }
                 if(open!=null) {
                     int strip=open.cy();
@@ -166,8 +171,8 @@ final class RootVision {
         }
         Mask camera=icons[2];
         if(camera.w<84 || camera.h>61 || camera.mass()<2750
-                || Ink.score(words[2],"视频通话")<WORD_MIN || Ink.score(words[1],"拍摄")<WORD_MIN
-                || (Ink.score(words[0],"相册")<WORD_MIN&&Ink.score(words[0],"照片")<WORD_MIN))
+                || !Ink.matches(words[2],"视频通话",WORD_MIN) || !Ink.matches(words[1],"拍摄",WORD_MIN)
+                || (!Ink.matches(words[0],"相册",WORD_MIN)&&!Ink.matches(words[0],"照片",WORD_MIN)))
             return View.missing(GRID);
         return View.target(Kind.TILE,window,camera.cx(),camera.cy());
     }
@@ -183,8 +188,8 @@ final class RootVision {
                 Math.abs(voice.cx()-571)>15 || Math.abs(cancel.cx()-540)>10 ||
                 Math.abs(cam.cx()-365)>12 || Math.abs(mic.cx()-365)>12 ||
                 Math.abs(cam.cy()-video.cy())>12 || Math.abs(mic.cy()-voice.cy())>12 ||
-                Ink.score(video,"视频通话")<WORD_MIN || Ink.score(voice,"语音通话")<WORD_MIN
-                || Ink.score(cancel,"取消")<WORD_MIN)return View.missing(CHOICES);
+                !Ink.matches(video,"视频通话",WORD_MIN) || !Ink.matches(voice,"语音通话",WORD_MIN)
+                || !Ink.matches(cancel,"取消",WORD_MIN))return View.missing(CHOICES);
         Spacing spacing = new Spacing(voice.cx()-video.cx(), voice.cy()-video.cy(), cancel.cy()-voice.cy());
         if(!spacing.valid())return View.missing(CHOICES);
         return new View(Kind.OPTIONS,window,video.cx(),video.cy(),spacing,"");

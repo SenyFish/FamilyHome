@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
 import android.media.AudioManager;
@@ -164,15 +165,24 @@ public final class FamilyService extends AccessibilityService {
         Ui.message(c,msg);
         Voice.say(c,key);
     }
+    // Keep one diagnostic across rehearsals, successful calls and explicit cancellations.
+    // A result after submission can be uncertain, so preserve the driver's exact prompt.
+    static String saveResultAndSelectPrompt(SharedPreferences prefs,boolean ok,boolean rehearsal,
+                                            boolean userCancelled,String message) {
+        SharedPreferences.Editor edit=prefs.edit().putString("latest_check",message);
+        if(rehearsal)edit.putString("last_trial",message);
+        else if(!ok && !userCancelled)edit.putString("last_dial_issue",message);
+        edit.apply();
+        if(userCancelled || (ok && !rehearsal))return null;
+        if(ok)return "practice";
+        return message.contains("是否") || message.contains("确认发出") ? "unknown" : "wechat";
+    }
     private void report(boolean ok,boolean rehearsal,String message) {
         disarm();
-        android.content.SharedPreferences.Editor edit=House.of(this).prefs().edit().putString("latest_check",message);
-        if(rehearsal)edit.putString("last_trial",message);
-        edit.apply();
-        if(userCancelled || (ok && !rehearsal)) return;
+        String key=saveResultAndSelectPrompt(House.of(this).prefs(),ok,rehearsal,userCancelled,message);
+        if(key==null)return;
         Ui.message(this,message);
         if (getSystemService(AudioManager.class).getMode()!=AudioManager.MODE_NORMAL) return;
-        String key=ok ? "practice" : message.contains("是否") || message.contains("确认发出") ? "unknown" : "wechat";
         // Android 15+ accepts audio focus only while foreground. Preserve the
         // on-screen result now and announce it after returning to our home.
         if (android.os.Build.VERSION.SDK_INT>=35) House.of(this).announceOnReturn(key);

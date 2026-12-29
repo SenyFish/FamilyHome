@@ -248,10 +248,15 @@ public final class FamilySettings extends ComponentActivity {
                 summary.append(app.launchIntent(this)!=null ? info.versionName : "不可用");
             } catch (PackageManager.NameNotFoundException error) { summary.append("未安装"); }
         }
-        String latest=House.of(this).prefs().getString("latest_check","");
-        if(!latest.isEmpty())summary.append("\n\n上次操作  ").append(latest);
+        appendCallStatus(summary,House.of(this).prefs());
         track(new AlertDialog.Builder(this).setTitle("设备状态").setMessage(summary.toString())
                 .setPositiveButton("关闭",null).show());
+    }
+    static void appendCallStatus(StringBuilder summary,SharedPreferences prefs) {
+        String latest=prefs.getString("latest_check","");
+        String issue=prefs.getString("last_dial_issue","");
+        if(!latest.isEmpty())summary.append("\n\n上次操作  ").append(latest);
+        if(!issue.isEmpty() && !issue.equals(latest))summary.append("\n\n最近一次拨出异常  ").append(issue);
     }
     private void stock(boolean permanent) {
         if(!unlocked || isWriting)return;

@@ -6,6 +6,7 @@ package cn.home.family;
  * all final actions for a rehearsal, even if this layer were to request one.
  */
 final class VisualFlow {
+    static final long MAX_FRAME_MS=1300;
     enum Phase { CHAT, PANEL, CHOICES, DONE }
     enum Kind { WAIT, MISMATCH, PLUS, TILE, OPTIONS }
     enum Action { WAIT, EXPAND, OPEN, VIDEO, REHEARSED, ERROR }
@@ -38,9 +39,14 @@ final class VisualFlow {
     }
     Phase phase() {return phase;}
     boolean expired(long now) {return now>=until;}
-    Step advance(long now,View v) {
+    Step advance(long now,View v,long frameMs) {
         if(phase==Phase.DONE)return WAIT;
-        if(expired(now))return stop(reason);
+        if(expired(now))return stop(candidate==null?reason:switch(candidate.kind) {
+            case PLUS -> "微信输入栏的加号位置未稳定，已停止";
+            case TILE -> "微信视频通话入口位置未稳定，已停止";
+            case OPTIONS -> "微信通话选择框未稳定，已停止";
+            default -> reason;
+        });
         if(v.kind==Kind.MISMATCH)return stop(v.reason);
         if(v.kind==Kind.WAIT) {
             candidate=null;
@@ -61,8 +67,15 @@ final class VisualFlow {
             candidate=null;
             return WAIT;
         }
+        if(candidate!=null && candidate.window!=v.window)return stop("微信窗口已变更，已停止");
+        // Check identity and window changes even on slow frames. A stale match
+        // must never advance a phase, authorize a tap or extend its deadline.
+        if(frameMs>MAX_FRAME_MS) {
+            candidate=null;
+            reason="微信画面核对耗时过长，已停止";
+            return WAIT;
+        }
         if(!v.equals(candidate)){
-            if(candidate!=null && candidate.window!=v.window)return stop("微信窗口已变更，已停止");
             candidate=v;since=now;
             return WAIT;
         }
