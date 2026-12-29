@@ -34,6 +34,51 @@ public class FamilyAndroidTest {
         two=new Family.Person("synthetic-contact-b","家人乙","家人乙",UUID.randomUUID().toString());
     }
 
+    @Test public void lastDialIssueSurvivesCancellationRehearsalAndSuccess() {
+        var prefs=app.prefs();
+        String first="没有识别到微信单聊标题栏";
+        assertEquals("wechat",FamilyService.saveResultAndSelectPrompt(prefs,false,false,false,first));
+        assertEquals(first,prefs.getString("last_dial_issue",""));
+        assertFalse(prefs.contains("last_trial"));
+        StringBuilder status=new StringBuilder();
+        FamilySettings.appendCallStatus(status,prefs);
+        assertEquals("\n\n上次操作  "+first,status.toString());
+
+        for(String cancel:new String[]{"已回到桌面，停止微信操作","已取消微信拨号"}) {
+            assertNull(FamilyService.saveResultAndSelectPrompt(prefs,false,false,true,cancel));
+            assertEquals(cancel,prefs.getString("latest_check",""));
+            assertEquals(first,prefs.getString("last_dial_issue",""));
+        }
+        String trial="演练通过，已停在拨出前，没有呼叫";
+        assertEquals("practice",FamilyService.saveResultAndSelectPrompt(prefs,true,true,false,trial));
+        assertEquals(trial,prefs.getString("last_trial",""));
+        String other="未核对到完整微信备注，已停止操作";
+        assertEquals("wechat",FamilyService.saveResultAndSelectPrompt(prefs,false,true,false,other));
+        assertEquals(other,prefs.getString("last_trial",""));
+        assertEquals(other,prefs.getString("latest_check",""));
+        String success="微信视频邀请已发出";
+        assertNull(FamilyService.saveResultAndSelectPrompt(prefs,true,false,false,success));
+        assertEquals(first,prefs.getString("last_dial_issue",""));
+        assertEquals(success,prefs.getString("latest_check",""));
+        assertEquals(other,prefs.getString("last_trial",""));
+
+        FamilyService.saveResultAndSelectPrompt(prefs,false,false,false,other);
+        assertEquals(other,prefs.getString("last_dial_issue",""));
+    }
+
+    @Test public void uncertainSubmissionKeepsWechatVerificationPromptWithoutSuggestingRedial() {
+        var prefs=app.prefs();
+        for(String unknown:new String[]{"无法确认微信是否发出邀请，请查看微信",
+                "微信取屏通道中断，未能确认结果，请查看微信确认是否发出邀请"}) {
+            assertEquals("unknown",FamilyService.saveResultAndSelectPrompt(prefs,false,false,false,unknown));
+            String cancel="已取消微信拨号";
+            FamilyService.saveResultAndSelectPrompt(prefs,false,false,true,cancel);
+            StringBuilder status=new StringBuilder();
+            FamilySettings.appendCallStatus(status,prefs);
+            assertEquals("\n\n上次操作  "+cancel+"\n\n最近一次拨出异常  "+unknown,status.toString());
+        }
+    }
+
     @Test public void storesLocalAliasesAndPreventsAmbiguousContacts() throws Exception {
         Family.put(app,one);
         Family.put(app,two);

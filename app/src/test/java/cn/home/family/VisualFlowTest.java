@@ -42,8 +42,12 @@ public class VisualFlowTest {
         }
 
         Step expect(long elapsed, View view, Action action) {
+            return expect(elapsed, view, action, 0);
+        }
+
+        Step expect(long elapsed, View view, Action action, long frameMs) {
             now += elapsed;
-            Step s = flow.advance(now, view);
+            Step s = flow.advance(now, view, frameMs);
             assertEquals(action, s.action());
             assertEquals(action == VIDEO, s.last());
             if (action == EXPAND || action == OPEN || s.last()) {
@@ -210,6 +214,71 @@ public class VisualFlowTest {
         t.expect(STABLE_MS, GAP, WAIT);
         t.stable(sheet(DIALOG), VIDEO, Phase.DONE);
         t.assertStopped(EXPAND, OPEN, VIDEO);
+    }
+
+    @Test public void staleFramesCannotAuthorizeOrAdvanceAndRequireFreshStability() {
+        for (boolean rehearsal : FLAGS) {
+            Trial t = new Trial(rehearsal);
+            t.expect(1_461, PLUS, WAIT, 1_461);
+            t.expect(1_268, PLUS, WAIT, 1_268);
+            t.expect(1_301, PLUS, WAIT, 1_301);
+            assertEquals(Phase.CHAT, t.flow.phase());
+            t.expect(1_300, PLUS, WAIT, 1_300);
+            t.expect(1_300, PLUS, EXPAND, 1_300);
+            t.expect(400, TILE, WAIT, 400);
+            t.expect(1_301, TILE, WAIT, 1_301);
+            assertEquals(Phase.PANEL, t.flow.phase());
+            t.stable(TILE, OPEN, Phase.CHOICES);
+            t.expect(400, sheet(DIALOG), WAIT, 400);
+            t.expect(1_301, sheet(DIALOG), WAIT, 1_301);
+            assertEquals(Phase.CHOICES, t.flow.phase());
+            t.stable(sheet(DIALOG), rehearsal ? REHEARSED : VIDEO, Phase.DONE);
+            if (rehearsal) t.assertStopped(EXPAND, OPEN);
+            else t.assertStopped(EXPAND, OPEN, VIDEO);
+        }
+    }
+
+    @Test public void slowFramesKeepTheOriginalDeadlineAndReportTheProblem() {
+        for (boolean rehearsal : FLAGS) {
+            Trial entry = new Trial(rehearsal);
+            entry.expect(OPEN_MS - 1, PLUS, WAIT, 1_501);
+            assertTrue(entry.expect(1, PLUS, ERROR).message().contains("耗时过长"));
+            entry.assertStopped();
+            Trial panel = new Trial(rehearsal);
+            panel.expand();
+            panel.expect(STEP_MS - 1, TILE, WAIT, 1_301);
+            assertTrue(panel.expect(1, TILE, ERROR).message().contains("耗时过长"));
+            panel.assertStopped(EXPAND);
+            Trial dialog = new Trial(rehearsal);
+            dialog.open();
+            dialog.expect(STEP_MS - 1, sheet(DIALOG), WAIT, 1_301);
+            assertTrue(dialog.expect(1, sheet(DIALOG), ERROR).message().contains("耗时过长"));
+            dialog.assertStopped(EXPAND, OPEN);
+        }
+    }
+
+    @Test public void slowFramesStillRejectWrongContactsOrChangedWindowsImmediately() {
+        Trial t = new Trial(false);
+        t.expect(0, PLUS, WAIT);
+        assertEquals(WRONG.reason(), t.expect(1_500, WRONG, ERROR, 1_500).message());
+        t.assertStopped();
+        Trial chat = new Trial(false);
+        chat.expect(0, PLUS, WAIT);
+        chat.expect(1_500, View.target(Kind.PLUS, 12, PLUS.x(), PLUS.y()), ERROR, 1_500);
+        chat.assertStopped();
+        Trial dialog = new Trial(false);
+        dialog.open();
+        dialog.expect(1_500, sheet(DIALOG), WAIT, 1_500);
+        dialog.expect(1_500, sheet(CHAT), ERROR, 1_500);
+        dialog.assertStopped(EXPAND, OPEN);
+    }
+
+    @Test public void unresolvedMovementIsDistinctFromAnAbsentControl() {
+        Trial t = new Trial(false);
+        t.expect(0, PLUS, WAIT);
+        t.expect(OPEN_MS-1, View.target(Kind.PLUS, CHAT, PLUS.x()+1, PLUS.y()), WAIT);
+        assertTrue(t.expect(1, PLUS, ERROR).message().contains("加号位置未稳定"));
+        t.assertStopped();
     }
 
     @Test public void movingTargetsAndUnselectedRowMotionRestartStability() {

@@ -39,6 +39,7 @@ final class VisualDriver {
         s.channel.close();
         s.thread.quit();
         if(s.rehearsal)Log.i("FamilyCheck","演练结果 "+message);
+        else if(!ok&&!s.lastDiagnostic.isEmpty())Log.w("FamilyCheck","拨号停止 "+s.lastDiagnostic);
         s.result.finish(ok,message);
     }
     void start(Activity a,Runnable launch,DialGuard guard,String title,
@@ -79,14 +80,22 @@ final class VisualDriver {
                 && service.getSystemService(AudioManager.class).getMode()==AudioManager.MODE_NORMAL;
     }
 
+    private record Focus(int window,String reason) {
+        static Focus pending(String reason) {return new Focus(-1,reason);}
+    }
+
     // Query identity and focus only. No accessibility node text or descendants.
     @RequiresApi(33)
-    private int activeWeChat() throws IOException {
+    private Focus activeWeChat() throws IOException {
         if(!available())throw new IOException("手机已锁屏或正在通话，操作已停止");
+        // The shortcut and the call sheet change windows. Read both the active
+        // root and window list anew instead of polling a cached launcher window.
+        service.clearCache();
         AccessibilityNodeInfo root=service.getRootInActiveWindow(0);
-        if(root==null||root.getPackageName()==null)return -1;
+        if(root==null||root.getPackageName()==null)return Focus.pending("无障碍服务未取得当前窗口");
         if(!CallFlow.WECHAT.contentEquals(root.getPackageName())){
-            if(service.getPackageName().contentEquals(root.getPackageName()))return -1;
+            if(service.getPackageName().contentEquals(root.getPackageName()))
+                return Focus.pending("无障碍服务仍停在家人桌面");
             throw new IOException("已离开微信，操作已停止");
         }
         int id=root.getWindowId();
@@ -98,11 +107,12 @@ final class VisualDriver {
                     ||w.isInPictureInPictureMode())throw new IOException("请先收起键盘或小窗");
             if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
             if(focused==-1) {
-                if(!w.isActive()||!w.isFocused()||id!=w.getId())return -1;
+                if(!w.isActive()||!w.isFocused()||id!=w.getId())
+                    return Focus.pending("微信窗口与当前焦点不一致");
                 focused=id;
             }
         }
-        return focused;
+        return focused<0?Focus.pending("没有找到前台微信窗口"):new Focus(focused,"");
     }
 
     private final class Session implements Runnable {
@@ -115,7 +125,7 @@ final class VisualDriver {
         volatile boolean stop,submitted;
         private VisualFlow flow;
         private boolean entered;
-        private String lastDiagnostic="";
+        private volatile String lastDiagnostic="";
 
         Session(String title,boolean rehearsal,DialGuard guard,CallDriver.Result result)throws IOException{
             this.result=result;
@@ -129,39 +139,40 @@ final class VisualDriver {
         @Override public void run(){
             if(stop)return;
             try {
-                int window=activeWeChat();
+                long query=SystemClock.elapsedRealtime();
+                Focus focus=activeWeChat();
+                int window=focus.window();
                 VisualFlow.View view;
                 long start=SystemClock.elapsedRealtime();
                 if(window<0){
-                    if(entered){end(false,"无法再次核对前台微信窗口，已停止");return;}
-                    view=VisualFlow.View.missing("未识别到前台微信窗口，已停止");
+                    if(entered){end(false,focus.reason()+"，已停止");return;}
+                    view=VisualFlow.View.missing(focus.reason()+"，已停止");
                 } else {
                     entered=true;
                     try(InputStream in=channel.frame()) {
                         view=vision.inspect(in,window,flow.phase());
                     }
                     if(stop)return;
-                    if(window!=activeWeChat()){end(false,"取屏期间微信窗口变化，已停止");return;}
+                    if(window!=activeWeChat().window()){end(false,"取屏期间微信窗口变化，已停止");return;}
                 }
                 long now=SystemClock.elapsedRealtime();
                 VisualFlow.Phase before=flow.phase();
-                VisualFlow.Step step=flow.advance(now,view);
-                if(rehearsal) {
-                    String diagnostic=before+" "+view.kind()+" "+step.action()+" "+view.reason();
-                    if(!diagnostic.equals(lastDiagnostic)){
-                        Log.i("FamilyCheck",diagnostic+" "+(now-start)+"ms");
-                        lastDiagnostic=diagnostic;
-                    }
-                }
+                VisualFlow.Step step=flow.advance(now,view,now-start);
+                lastDiagnostic=before+" "+view.kind()+" "+step.action()+" "+view.reason()
+                        +" 窗口="+(start-query)+"ms 核对="+(now-start)+"ms";
+                if(rehearsal)Log.i("FamilyCheck",lastDiagnostic);
                 switch(step.action()){
                     case ERROR -> {end(false,step.message());return;}
-                    case REHEARSED -> {end(true,step.message());return;}
                     case WAIT -> handler.postDelayed(this,115);
-                    case EXPAND,OPEN,VIDEO -> {
+                    case EXPAND,OPEN,VIDEO,REHEARSED -> {
                         if(stop)return;
-                        if(now-start>1300||window<0||window!=activeWeChat()||!Apps.hasNetwork(service)){
+                        if(window<0||window!=activeWeChat().window()||!Apps.hasNetwork(service)){
                             end(false,"界面或网络已变化，请重新确认");return;
                         }
+                        if(SystemClock.elapsedRealtime()-start>VisualFlow.MAX_FRAME_MS){
+                            end(false,"点按前微信画面已过期，已停止");return;
+                        }
+                        if(step.action()==VisualFlow.Action.REHEARSED){end(true,step.message());return;}
                         if(step.last()) {
                             if(rehearsal){end(false,"演练不能呼叫，操作已停止");return;}
                             submitted=true;

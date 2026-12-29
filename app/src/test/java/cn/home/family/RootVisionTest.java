@@ -69,12 +69,16 @@ public class RootVisionTest {
             canvas.drawRect(887,y+7,927,y+18,ink);
         }
         void panel(String third) {
+            panel("相册","拍摄",third);
+        }
+        void panel(String first,String second,String third) {
             controls(1390,true);
+            String[] labels={first,second,third};
             for(int i=0;i<3;i++){
                 int x=174+i*244;
                 int w=i==2?46:40,h=i==2?25:33;
                 canvas.drawRect(x-w,1634-h,x+w,1634+h,ink);
-                label(new String[]{"相册","拍摄",third}[i],x,1774,52);
+                label(labels[i],x,1774,52);
             }
         }
         void choices(String first,String second,String last) {
@@ -132,15 +136,56 @@ public class RootVisionTest {
             assertEquals(other,Kind.MISMATCH,vision.inspect(wrong.stream(),12,Phase.CHAT).kind());
         }
     }
+    @Test public void shortAndLongTitlesAreRecheckedEvenAfterMatchingThePanel() throws IOException{
+        for(String title:new String[]{"小甲","测试用家人甲"}) {
+            RootVision attempt=new RootVision(title);
+            Scene chat=new Scene(title);
+            chat.controls(2171,true);
+            assertEquals(title,Kind.PLUS,attempt.inspect(chat.stream(),12,Phase.CHAT).kind());
+            Scene panel=new Scene(title);
+            panel.panel("视频通话");
+            assertEquals(title,Kind.TILE,attempt.inspect(panel.stream(),12,Phase.PANEL).kind());
+
+            Scene changed=new Scene(title.replace('甲','由'));
+            changed.choices("视频通话","语音通话","取消");
+            var result=attempt.inspect(changed.stream(),20,Phase.CHOICES);
+            assertEquals(title,Kind.MISMATCH,result.kind());
+            assertEquals("未核对到完整微信备注，已停止操作",result.reason());
+            assertEquals(0,result.x());
+            assertEquals(0,result.y());
+        }
+    }
+    @Test public void closedComposerAfterExpansionReportsTheMissingPanel() throws IOException{
+        Scene chat=new Scene(TITLE);
+        chat.controls(2171,true);
+        assertEquals(Kind.PLUS,vision.inspect(chat.stream(),12,Phase.CHAT).kind());
+        Scene closed=new Scene(TITLE);
+        closed.controls(2171,true);
+        var result=vision.inspect(closed.stream(),12,Phase.PANEL);
+        assertEquals(Kind.WAIT,result.kind());
+        assertEquals("没有核对到面板展开后的输入栏",result.reason());
+        assertEquals(0,result.x());
+        assertEquals(0,result.y());
+    }
     @Test public void verifiesAllGridLabelsBeforeSelectingTheCamera() throws IOException{
         Scene scene=new Scene(TITLE);
         scene.panel("视频通话");
         var v=vision.inspect(scene.stream(),12,Phase.PANEL);
         assertEquals(v.reason(),Kind.TILE,v.kind());
         assertTrue(Math.abs(v.x()-662)<3&&Math.abs(v.y()-1634)<3);
-        Scene wrong=new Scene(TITLE);
-        wrong.panel("多人通话");
-        assertEquals(Kind.WAIT,vision.inspect(wrong.stream(),12,Phase.PANEL).kind());
+        Scene alternate=new Scene(TITLE);
+        alternate.panel("照片","拍摄","视频通话");
+        assertEquals(Kind.TILE,vision.inspect(alternate.stream(),12,Phase.PANEL).kind());
+        for(String[] labels:new String[][]{
+                {"文件","拍摄","视频通话"},{"相册","拍照","视频通话"},{"相册","拍摄","多人通话"}}) {
+            Scene wrong=new Scene(TITLE);
+            wrong.panel(labels[0],labels[1],labels[2]);
+            var result=vision.inspect(wrong.stream(),12,Phase.PANEL);
+            assertEquals(Kind.WAIT,result.kind());
+            assertEquals("没有核对到相册、拍摄和视频通话",result.reason());
+            assertEquals(0,result.x());
+            assertEquals(0,result.y());
+        }
     }
     @Test public void dimmedSheetRequiresBothChoicesAndCancel() throws IOException{
         for(boolean voice:new boolean[]{false,true})for(boolean cancel:new boolean[]{false,true}){

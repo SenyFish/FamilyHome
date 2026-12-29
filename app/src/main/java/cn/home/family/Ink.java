@@ -27,8 +27,19 @@ final class Ink {
 
     // A single field on a flat toolbar, grid or sheet. Ignore anti-aliasing at its outer edge.
     static Mask extract(int[][] rows,int l,int t,int r,int b) {
+        return extract(rows,null,l,t,r,b);
+    }
+
+    // Screen fields are separate grayscale rows. A rendered word occupies one packed
+    // bitmap from (0,0) to (r,b). Read its blue channel without copying it into rows.
+    private static Mask extract(int[][] rows,int[] bitmap,int l,int t,int r,int b) {
+        int stride=bitmap==null?0:r;
         int[] counts=new int[256];
-        for(int y=t;y<b;y++)for(int x=l;x<r;x++) counts[rows[y][x]]++;
+        for(int y=t;y<b;y++) {
+            int[] line=bitmap==null?rows[y]:bitmap;
+            int offset=y*stride;
+            for(int x=l;x<r;x++)counts[line[offset+x]&255]++;
+        }
         int paper=0;
         for(int i=1;i<256;i++) if(counts[i]>counts[paper])paper=i;
         int low=0,high=255;
@@ -39,16 +50,24 @@ final class Ink {
         if(delta<32)return null;
         int limit=Math.max(10,delta*32/100);
         int x1=r,y1=b,x2=l-1,y2=t-1;
-        for(int y=t;y<b;y++) for(int x=l;x<r;x++) {
-            if(direction*(rows[y][x]-paper)<limit) continue;
-            x1=Math.min(x1,x);x2=Math.max(x2,x);y1=Math.min(y1,y);y2=Math.max(y2,y);
+        for(int y=t;y<b;y++) {
+            int[] line=bitmap==null?rows[y]:bitmap;
+            int offset=y*stride;
+            for(int x=l;x<r;x++) {
+                if(direction*((line[offset+x]&255)-paper)<limit) continue;
+                x1=Math.min(x1,x);x2=Math.max(x2,x);y1=Math.min(y1,y);y2=Math.max(y2,y);
+            }
         }
         if(x2<x1||y2<y1)return null;
         int w=x2-x1+1,h=y2-y1+1;
         byte[] pixels=new byte[w*h];
-        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-            int c=255*direction*(rows[y+y1][x+x1]-paper)/delta;
-            pixels[y*w+x]=(byte)Math.min(255,Math.max(0,c));
+        for(int y=0;y<h;y++){
+            int[] line=bitmap==null?rows[y+y1]:bitmap;
+            int offset=(y+y1)*stride+x1;
+            for(int x=0;x<w;x++){
+                int c=255*direction*((line[offset+x]&255)-paper)/delta;
+                pixels[y*w+x]=(byte)Math.min(255,Math.max(0,c));
+            }
         }
         return new Mask(x1,y1,w,h,pixels);
     }
@@ -61,12 +80,11 @@ final class Ink {
             Canvas canvas=new Canvas(bitmap);
             canvas.drawColor(Color.WHITE);
             canvas.drawText(word,12,12-paint.ascent(),paint);
-            int[][] pixels=new int[height][width];
-            for(int y=0;y<height;y++){
-                bitmap.getPixels(pixels[y],0,width,0,y,width,1);
-                for(int x=0;x<width;x++)pixels[y][x]&=255;
-            }
-            return extract(pixels,0,0,width,height);
+            int[] pixels=new int[height*width];
+            try {
+                bitmap.getPixels(pixels,0,width,0,0,width,height);
+                return extract(null,pixels,0,0,width,height);
+            } finally {Arrays.fill(pixels,0);}
         } finally {bitmap.recycle();}
     }
 
@@ -92,12 +110,11 @@ final class Ink {
         return all==0 ? 0 : Math.min(worst+.035,1.0-(double)error/all);
     }
 
-    static double score(Mask seen,String word) {
-        if(seen==null||seen.w<8||seen.h<12||seen.h>108||word.isEmpty()||word.length()>48)return 0;
+    static boolean matches(Mask seen,String word,double minimum) {
+        if(seen==null||seen.w<8||seen.h<12||seen.h>108||word.isEmpty()||word.length()>48)return false;
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(Color.BLACK);
         int parts=word.codePointCount(0,word.length());
-        double best=0;
         for(int mode=0;mode<4;mode++){
             paint.setTypeface(switch(mode){
                 case 1 -> Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -115,11 +132,13 @@ final class Ink {
                 paint.setTextSize(px);
                 if(paint.measureText(word)>960)continue;
                 Mask ref=render(paint,word);
-                best=Math.max(best,compare(seen,ref,parts));
-                if(ref!=null)ref.erase();
-                if(best>=.975)return best;
+                if(ref==null)continue;
+                try {
+                    // Each candidate still has to match the whole word and every part.
+                    if(compare(seen,ref,parts)>=minimum)return true;
+                } finally {ref.erase();}
             }
         }
-        return best;
+        return false;
     }
 }
