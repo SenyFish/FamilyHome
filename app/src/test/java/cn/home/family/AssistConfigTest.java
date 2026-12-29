@@ -24,6 +24,9 @@ public final class AssistConfigTest {
             assertEquals("accessibility-service",xml.getName());
             assertTrue(xml.getAttributeBooleanValue(ns,"canRequestFilterKeyEvents",false));
             assertTrue(xml.getAttributeBooleanValue(ns,"canRetrieveWindowContent",false));
+            assertEquals(android.os.Build.VERSION.SDK_INT >= 33,
+                    xml.getAttributeBooleanValue(ns,"canPerformGestures",false));
+            assertFalse(xml.getAttributeBooleanValue(ns,"canTakeScreenshot",false));
             assertEquals(CallFlow.WECHAT,xml.getAttributeValue(ns,"packageNames"));
             int flags=xml.getAttributeIntValue(ns,"accessibilityFlags",0);
             assertEquals(0,flags & AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS);

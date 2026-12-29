@@ -9,10 +9,12 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -34,7 +36,7 @@ final class CallDriver {
 
     boolean active() { return current != null; }
 
-    void start(String expectedTitle, boolean rehearsal, Runnable onSubmitted, Result result) {
+    void start(String expectedTitle, boolean rehearsal, DialGuard guard, Runnable onSubmitted, Result result) {
         if (active()) {
             result.finish(false, "正在操作微信，请不要重复点击");
             return;
@@ -47,7 +49,7 @@ final class CallDriver {
             result.finish(false, "请先解锁手机");
             return;
         }
-        current = new Session(expectedTitle, rehearsal, onSubmitted, result);
+        current = new Session(expectedTitle, rehearsal, guard, onSubmitted, result);
         current.scanner.postDelayed(current, SCAN_MS);
     }
 
@@ -93,15 +95,19 @@ final class CallDriver {
         final Result result;
         final Runnable onSubmitted;
         final boolean rehearsal;
+        final DialGuard guard;
+        final boolean wechat81;
         volatile int notifiedWindow = -1;
         volatile boolean stopped;
         volatile boolean submitted;
         boolean enteredWechat;
 
-        Session(String title, boolean rehearsal, Runnable onSubmitted, Result result) {
+        Session(String title, boolean rehearsal, DialGuard guard, Runnable onSubmitted, Result result) {
             this.onSubmitted = onSubmitted;
             this.result = result;
             this.rehearsal = rehearsal;
+            this.guard = guard;
+            wechat81 = WeChat81.supported(service);
             flow = new CallFlow(title, rehearsal, SystemClock.elapsedRealtime());
             worker.start();
             scanner = new Handler(worker.getLooper());
@@ -109,13 +115,14 @@ final class CallDriver {
 
         @Override public void run() {
             if (stopped) return;
-            try (Scan scan = new Scan()) {
+            try (Scan scan = new Scan(wechat81)) {
                 if (locked()) {
                     end(false, explain("手机已锁定，操作已停止"));
                     return;
                 }
                 CallFlow.Frame front = null;
                 CallFlow.Frame behind = null;
+                if (wechat81 && Build.VERSION.SDK_INT >= 33) service.clearCache();
                 AccessibilityNodeInfo root = scan.keep(service.getRootInActiveWindow());
                 if (root != null) {
                     String pkg = text(root.getPackageName());
@@ -125,9 +132,18 @@ final class CallDriver {
                                 || (notifiedWindow >= 0 && notifiedWindow == root.getWindowId())) {
                             front = scan.capture(root, flow.phase() == CallFlow.Phase.SHEET
                                     && root.getWindowId() != flow.chatId());
+                            if (scan.emptyWindow && wechat81) flow.emptyChatWindow();
+                            if (flow.needsGridDialog() && dialog.changed()) {
+                                end(false,"微信通话弹窗来源发生变化，没有拨出");
+                                return;
+                            }
                             if (front != null && flow.phase() == CallFlow.Phase.SHEET
                                     && front.id != flow.chatId()) {
-                                behind = scan.underlying(front.id, flow.chatId());
+                                behind = scan.underlying(front.id, flow.chatId(), flow.needsGridDialog());
+                                if (scan.foreignWindow) {
+                                    end(false,"微信弹窗中出现了其他窗口，没有拨出");
+                                    return;
+                                }
                                 if (scan.transitional) front = null;
                                 else if (scan.modal) {
                                     if (dialog.changed()) {
@@ -138,6 +154,11 @@ final class CallDriver {
                                     else front = null; // Content often precedes TYPE_WINDOW_STATE_CHANGED.
                                 }
                             }
+                            if (rehearsal && flow.needsGridDialog()) {
+                                Log.i("FamilyNodes", "演练弹窗 " + (front == null ? "等待窗口同步"
+                                        : front.modalFrom >= 0 ? "已关联" : front.id == flow.chatId()
+                                        ? "原窗口" : "原窗口仍在下层"));
+                            }
                         }
                     } else if (enteredWechat || !service.getPackageName().equals(pkg)) {
                         end(false, explain("已经离开微信，操作已停止"));
@@ -147,10 +168,19 @@ final class CallDriver {
                 if (stopped) return;
                 CallFlow.Step step = flow.observe(SystemClock.elapsedRealtime(), front, behind);
                 switch (step.action()) {
-                    case REHEARSED, INVITED -> { end(true, step.message()); return; }
+                    case REHEARSED -> {
+                        if (front.modalFrom >= 0 && !scan.checkRecipient(flow, front, dialog)) {
+                            end(false, "微信弹窗已变化，演练未通过");
+                            return;
+                        }
+                        end(true, step.message());
+                        return;
+                    }
+                    case INVITED -> { end(true, step.message()); return; }
                     case ERROR -> { end(false, step.message()); return; }
                     case WAIT -> { /* Recheck foreground even when WeChat sends no more events. */ }
                     case MORE, MENU, VIDEO -> {
+                        if (rehearsal) Log.i("FamilyNodes", "演练核对 " + step.action());
                         boolean finalChoice = step.action() == CallFlow.Action.VIDEO;
                         if (finalChoice && (rehearsal || !step.target().named("视频通话"))) {
                             end(false, "本次操作不能选择视频通话，已停止");
@@ -170,8 +200,12 @@ final class CallDriver {
                             end(false,"微信弹窗已变化，没有拨出");
                             return;
                         }
-                        if (opening) dialog.opening(front.id,SystemClock.uptimeMillis());
                         if (stopped) return;
+                        if (opening && front.contactBar != null) {
+                            openGrid(scan, front, step.target(), button);
+                            break;
+                        }
+                        if (opening) dialog.opening(front.id,SystemClock.uptimeMillis());
                         if (finalChoice) submitted = true;
                         if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                             end(false, explain("微信未接受点击，操作已停止"));
@@ -182,6 +216,9 @@ final class CallDriver {
                         });
                     }
                 }
+            } catch (IOException e) {
+                end(false, e.getMessage());
+                return;
             } catch (SecurityException | IllegalStateException | IndexOutOfBoundsException e) {
                 end(false, explain("无法核对微信界面，操作已停止（" + e.getClass().getSimpleName() + "）"));
                 return;
@@ -189,11 +226,32 @@ final class CallDriver {
             if (!stopped) scanner.postDelayed(this, SCAN_MS);
         }
 
+        private void openGrid(Scan scan, CallFlow.Frame chat, CallFlow.Item target,
+                              AccessibilityNodeInfo button) throws IOException {
+            Rect tile = WeChat81.menuTile(button, chat.id);
+            if (tile == null) throw new IOException("无法核对微信视频通话菜单，已停止操作");
+            long revision = dialog.revision();
+            guard.tapMenu(tile, () -> {
+                if (Build.VERSION.SDK_INT >= 33) service.clearCache();
+                if (stopped || locked() || !scan.checkRecipient(flow, chat, dialog)
+                        || !tile.equals(WeChat81.menuTile(scan.verify(target, chat.id), chat.id))) {
+                    throw new IOException("微信联系人或菜单已变化，没有拨出");
+                }
+            }, () -> {
+                if (current != this || stopped || Build.VERSION.SDK_INT < 33) return false;
+                service.clearCache();
+                return WeChat81.onlyChat(service.getWindows(), chat.id) && !locked()
+                        && !flow.expired(SystemClock.elapsedRealtime())
+                        && dialog.openGrid(chat.id, SystemClock.uptimeMillis(), revision);
+            });
+        }
+
         String explain(String reason) {
             return submitted ? reason + "，请查看微信确认是否发出邀请" : reason;
         }
 
         void end(boolean ok, String message) {
+            if (rehearsal) Log.i("FamilyNodes", "演练结果 " + message);
             main.post(() -> complete(this, ok, message));
         }
     }
@@ -208,7 +266,7 @@ final class CallDriver {
         return value.isEmpty() ? text(node.getContentDescription()) : value;
     }
 
-    private static CallFlow.Box bounds(AccessibilityNodeInfo node, Rect viewport) {
+    static CallFlow.Box bounds(AccessibilityNodeInfo node, Rect viewport) {
         Rect r = new Rect();
         node.getBoundsInScreen(r);
         if (!r.intersect(viewport)) return null;
@@ -228,6 +286,9 @@ final class CallDriver {
     private record Source(AccessibilityNodeInfo node, Rect viewport) {}
 
     private final class Scan implements AutoCloseable {
+        final boolean wechat81;
+        boolean emptyWindow;
+        Scan(boolean wechat81) { this.wechat81 = wechat81; }
         private final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
         private final IdentityHashMap<CallFlow.Item, Source> sources = new IdentityHashMap<>();
         private List<AccessibilityWindowInfo> windows;
@@ -239,26 +300,37 @@ final class CallDriver {
 
         boolean modal;
         boolean transitional;
+        boolean foreignWindow;
 
         // getWindows() can temporarily lag behind getRootInActiveWindow().
         // If Android still exposes a second application window it must be
         // the exact original chat. A focused, exclusive modal is distinct.
-        CallFlow.Frame underlying(int top, int chat) {
+        CallFlow.Frame underlying(int top, int chat, boolean checkAllWindows) {
             windows = service.getWindows();
             boolean foundTop = false;
+            AccessibilityWindowInfo original = null;
             for (AccessibilityWindowInfo w : windows) {
                 if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 if (!foundTop) {
                     if (w.getId() != top || !w.isActive() || !w.isFocused()) {
                         transitional = w.getId() == chat || w.getId() == top;
+                        foreignWindow = !transitional;
                         return null;
                     }
                     foundTop = true;
                 } else {
-                    if (w.getId() != chat) return null;
-                    AccessibilityNodeInfo root = keep(w.getRoot());
-                    return belongs(root, chat) ? capture(root, false) : null;
+                    if (w.getId() != chat || original != null) {
+                        foreignWindow = true;
+                        return null;
+                    }
+                    original = w;
+                    if (!checkAllWindows) break;
                 }
+            }
+            if (original != null) {
+                AccessibilityNodeInfo root = keep(original.getRoot());
+                if (root != null && !belongs(root, chat)) foreignWindow = true;
+                return belongs(root, chat) ? capture(root, false) : null;
             }
             modal = foundTop;
             transitional = !foundTop;
@@ -266,11 +338,11 @@ final class CallDriver {
         }
 
         boolean checkRecipient(CallFlow flow, CallFlow.Frame front, DialogLink link) {
-            try (Scan again = new Scan()) {
+            try (Scan again = new Scan(wechat81)) {
                 AccessibilityNodeInfo root = again.keep(service.getRootInActiveWindow());
                 if (!belongs(root, front.id)) return false;
                 if (front.id == flow.chatId()) return flow.sameChat(again.capture(root, false));
-                CallFlow.Frame chat = again.underlying(front.id, flow.chatId());
+                CallFlow.Frame chat = again.underlying(front.id, flow.chatId(), flow.needsGridDialog());
                 if (front.modalFrom >= 0) {
                     return again.modal && link.confirms(flow.chatId(),front.id)
                             && flow.sameModal(again.capture(root, true),front);
@@ -285,11 +357,15 @@ final class CallDriver {
             if (!belongs(root, id)) return null;
             Rect viewport = new Rect();
             root.getBoundsInScreen(viewport);
-            if (viewport.isEmpty()) return null;
+            if (viewport.isEmpty()) {
+                emptyWindow = root.getChildCount() == 0;
+                return null;
+            }
             CallFlow.Frame frame = new CallFlow.Frame(CallFlow.WECHAT, id,
                     new CallFlow.Box(viewport.left, viewport.top, viewport.right, viewport.bottom));
             ArrayDeque<Branch> queue = new ArrayDeque<>();
             queue.add(new Branch(nodes.size() - 1, -1, null));
+            AccessibilityNodeInfo header = null;
             while (!queue.isEmpty()) {
                 Branch branch = queue.removeFirst();
                 AccessibilityNodeInfo node = nodes.get(branch.index);
@@ -313,6 +389,10 @@ final class CallDriver {
                     buttonBox = usable ? box : null;
                 }
                 if (visible) {
+                    if (!dialog && wechat81 && box.y() < 190 && WeChat81.isBar(node)) {
+                        if (header != null) return null;
+                        header = node;
+                    }
                     String value = label(node);
                     if (!value.isEmpty() || node.isEditable()) {
                         CallFlow.Item item = new CallFlow.Item(value, box, button, buttonBox, node.isEditable());
@@ -326,6 +406,7 @@ final class CallDriver {
                     queue.addLast(new Branch(nodes.size() - 1, button, buttonBox));
                 }
             }
+            if (header != null) frame.contactBar = WeChat81.readBar(header, viewport);
             if(dialog) {
                 // The window can slide between getChild() calls. Never compare rows
                 // captured in different coordinate systems as a settled dialog.

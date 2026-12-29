@@ -2,10 +2,12 @@ package cn.home.family;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.accessibilityservice.GestureDescription;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
@@ -19,6 +21,7 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -34,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static android.view.WindowManager.LayoutParams.*;
 
@@ -185,10 +189,13 @@ final class DialGuard implements RootScreen.Permit, AutoCloseable {
     private boolean usable() {
         if(!cover.isAttachedToWindow() || !cover.isShown() || exits.getHeight()<=0)return false;
         if(!visual)return true;
+        return Build.VERSION.SDK_INT>=33 && coversDisplay(1080,2400) && exits.getTop()>=2250;
+    }
+
+    private boolean coversDisplay(int width,int height) {
         int[] pos=new int[2];
         cover.getLocationOnScreen(pos);
-        return Build.VERSION.SDK_INT>=33 && pos[0]==0 && pos[1]==0 &&
-                cover.getWidth()==1080 && cover.getHeight()==2400 && exits.getTop()>=2250;
+        return pos[0]==0 && pos[1]==0 && cover.getWidth()==width && cover.getHeight()==height;
     }
 
     static boolean navigationKey(int key) {
@@ -209,40 +216,112 @@ final class DialGuard implements RootScreen.Permit, AutoCloseable {
         if(!closed)service.cancelGuard(this,why);
     }
 
-    static Region touchRegion(int x,int y) {
-        Region r=new Region(0,0,1080,2400);
-        r.op(x,y,x+1,y+1,Region.Op.DIFFERENCE);
+    static Region touchRegion(int width,int height,int x,int y,boolean open) {
+        Region r=new Region(0,0,width,height);
+        if(open)r.op(x,y,x+1,y+1,Region.Op.DIFFERENCE);
         return r;
     }
 
-    // Only the one verified pixel may pass through during a Root tap.
-    // The node driver uses ACTION_CLICK and never opens a hole.
+    // Only a compact tile in the third column can use a gesture. A full-width
+    // video, voice or cancel row must never be reachable through this path.
+    static boolean menuTile(Rect tile,Point display,int exitTop) {
+        return !tile.isEmpty() && tile.left>=0 && tile.right<=display.x &&
+                tile.top>=display.y/2 && tile.bottom<=exitTop && exitTop<=display.y &&
+                tile.width()<display.x/2 && tile.centerX()>display.x/2 &&
+                tile.centerX()<display.x*3/4;
+    }
+
+    private boolean readyToTap(Rect tile) {
+        return !closed && usable() && (visual || coversDisplay(size.x,size.y) && menuTile(tile,size,exits.getTop()));
+    }
+
+    // Called on the scan thread. Revalidate the chat and tile after the input
+    // region settles, then dispatch once while the same guard is still active.
+    void tapMenu(Rect tile,RootScreen.Commit verify,BooleanSupplier beforeDispatch) throws IOException {
+        if(visual || closed || Build.VERSION.SDK_INT<33)throw new IOException("无法使用微信菜单手势");
+        if(Looper.myLooper()==Looper.getMainLooper())throw new IllegalStateException("菜单点按不能阻塞主线程");
+        AccessibilityServiceInfo info=service.getServiceInfo();
+        if(info==null || (info.getCapabilities() & AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES)==0)
+            throw new IOException("请重新开启家人桌面无障碍服务以使用菜单手势");
+        Rect target=new Rect(tile);
+        if(!menuTile(target,size,size.y))throw new IOException("微信菜单位置无法确认，已停止拨号");
+        int x=target.centerX(),y=target.centerY();
+        Path point=new Path();
+        point.moveTo(x,y);
+        GestureDescription gesture=new GestureDescription.Builder().addStroke(
+                new GestureDescription.StrokeDescription(point,0,ViewConfiguration.getTapTimeout())).build();
+        withPixel(x,y,target,()->{
+            verify.run();
+            MenuResult result=new MenuResult();
+            Runnable submit=()->{
+                if(!readyToTap(target)){result.finish("防误触区域已变化，已停止拨号");return;}
+                try {
+                    if(!beforeDispatch.getAsBoolean()){result.finish("微信菜单窗口已变化，没有拨出");return;}
+                    if(!service.dispatchGesture(gesture,result,main))result.finish("系统未接受微信菜单点按");
+                } catch(RuntimeException e) {
+                    Log.e("FamilyGuard","菜单点按异常 "+e.getClass().getSimpleName());
+                    result.finish("无法执行微信菜单点按");
+                }
+            };
+            if(closed || !main.post(submit))throw new IOException("操作已取消");
+            try { result.await(); }
+            finally { main.removeCallbacks(submit); }
+        });
+    }
+
+    static final class MenuResult extends AccessibilityService.GestureResultCallback {
+        private final CountDownLatch done=new CountDownLatch(1);
+        private String error;
+        @Override public void onCompleted(GestureDescription gesture) {finish(null);}
+        @Override public void onCancelled(GestureDescription gesture) {finish("微信菜单点按已取消");}
+        void finish(String failure) {
+            if(done.getCount()==0)return;
+            error=failure;
+            done.countDown();
+        }
+        void await() throws IOException {
+            try {
+                if(!done.await(CallFlow.STABLE_MS*3,TimeUnit.MILLISECONDS))
+                    throw new IOException("微信菜单点按未完成，已停止拨号");
+            } catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("微信菜单点按已中止",interrupted);
+            }
+            if(error!=null)throw new IOException(error);
+        }
+    }
+
     @Override public void send(int x,int y,RootScreen.Commit commit) throws IOException {
         if(!visual || Build.VERSION.SDK_INT<33 || closed)throw new IOException("防误触已结束");
-        change(x,y,true);
+        withPixel(x,y,null,commit);
+    }
+
+    @RequiresApi(33)
+    private void withPixel(int x,int y,Rect tile,RootScreen.Commit commit) throws IOException {
         try {
+            change(x,y,tile,true);
             if(closed)throw new IOException("操作已取消");
             commit.run();
         } finally {
-            if(!closed)change(x,y,false);
+            if(!closed)change(x,y,tile,false);
         }
     }
 
     @RequiresApi(33)
-    private void change(int x,int y,boolean open) throws IOException {
+    private void change(int x,int y,Rect tile,boolean open) throws IOException {
         CountDownLatch applied=new CountDownLatch(1);
         boolean[] ok={false};
         main.post(()->{
-            if(closed || !usable()){applied.countDown();return;}
+            if(closed || (open && !readyToTap(tile))){applied.countDown();return;}
             try {
                 AttachedSurfaceControl surface=cover.getRootSurfaceControl();
                 if(surface==null){applied.countDown();return;}
                 // Android 13 can retain the last non-null region when given null.
                 // Explicitly cover the pixel again before proceeding to the next frame.
-                surface.setTouchableRegion(open?touchRegion(x,y):new Region(0,0,1080,2400));
+                surface.setTouchableRegion(touchRegion(cover.getWidth(),cover.getHeight(),x,y,open));
                 cover.invalidate();
                 cover.postOnAnimation(()->cover.postOnAnimation(()->{
-                    ok[0]=!closed && usable();
+                    ok[0]=open?readyToTap(tile):!closed && usable();
                     applied.countDown();
                 }));
             } catch(RuntimeException ex) {

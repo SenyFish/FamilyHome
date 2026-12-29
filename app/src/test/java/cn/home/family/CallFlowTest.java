@@ -54,6 +54,110 @@ public class CallFlowTest {
         return f;
     }
 
+    private static Frame scopedChat(String name, boolean panel) {
+        Frame f = chat(name, panel);
+        Item back = f.items.remove(0);
+        Item title = f.items.remove(0);
+        f.contactBar = new CallFlow.ContactBar(name, back.box(), title.box(), f.items.get(0).box());
+        // The button on the tested phone continues to say "collapsed" after opening.
+        if (panel) f.items.set(2, button("更多功能按钮，已折叠", PLUS, 920, 585, 115));
+        return f;
+    }
+
+    @Test public void scopedBarRehearsalStopsAtLinkedSheetWithNoClickTarget() {
+        CallFlow flow = new CallFlow(NAME, true, now);
+        assertEquals(MORE, stable(flow, scopedChat(NAME, false), null).action());
+        Frame grid = scopedChat(NAME, true);
+        assertEquals(MENU, stable(flow, grid, null).action());
+        assertTrue(flow.sameChat(grid));
+        assertFalse(flow.sameChat(scopedChat("家人乙", true)));
+        assertFalse(flow.sameChat(chat(NAME, true)));
+        Frame sheet = dialog(DIALOG);
+        sheet.modalFrom = CHAT;
+        Step complete = stable(flow, sheet, null);
+        assertEquals(REHEARSED, complete.action());
+        assertNull(complete.target());
+        assertEquals(WAIT, see(flow, sheet, null).action());
+    }
+
+    @Test public void scopedBarRejectsWrongOrDuplicateTitlesAndChangedSource() {
+        for (String title : new String[]{"家人乙", NAME+"二", NAME+"…", NAME+"(3)"}) {
+            Frame frame = scopedChat(title, false);
+            frame.items.add(word(NAME, 500, 380));
+            assertEquals(ERROR, see(new CallFlow(NAME, true, now), frame, null).action());
+        }
+        Frame duplicate = scopedChat(NAME, false);
+        duplicate.items.add(word(NAME, 500, 70));
+        assertEquals(ERROR, see(new CallFlow(NAME, false, now), duplicate, null).action());
+        CallFlow call = new CallFlow(NAME, false, now);
+        assertEquals(MORE, stable(call, scopedChat(NAME, false), null).action());
+        assertEquals(ERROR, see(call, chat(NAME, true), null).action());
+    }
+
+    private CallFlow gridDialog() {
+        CallFlow flow = new CallFlow(NAME, true, now);
+        assertEquals(MORE, stable(flow, scopedChat(NAME, false), null).action());
+        assertEquals(MENU, stable(flow, scopedChat(NAME, true), null).action());
+        assertTrue(flow.needsGridDialog());
+        return flow;
+    }
+
+    @Test public void gridWaitsForExclusiveLinkedDialogAndRequiresFreshStableFrames() {
+        CallFlow flow = gridDialog();
+        assertEquals(WAIT, see(flow, frame(CHAT), null).action());
+        Frame sheet = dialog(DIALOG);
+        assertEquals(WAIT, see(flow, sheet, frame(CHAT)).action());
+        assertEquals(WAIT, see(flow, sheet, null).action());
+        sheet.modalFrom = CHAT;
+        assertEquals(WAIT, see(flow, sheet, null).action());
+        assertEquals(WAIT, see(flow, sheet, scopedChat(NAME, true)).action());
+        assertEquals(REHEARSED, stable(flow, sheet, null).action());
+    }
+
+    @Test public void gridCannotConfirmAStaleChatAnotherRecipientOrExtraRow() {
+        CallFlow flow = gridDialog();
+        assertEquals(WAIT, see(flow, dialog(CHAT), null).action());
+        assertEquals(ERROR, see(flow, dialog(DIALOG), scopedChat("家人乙", true)).action());
+        flow = gridDialog();
+        Frame duplicate = dialog(DIALOG);
+        duplicate.modalFrom = CHAT;
+        duplicate.items.add(word("视频通话", 150, 700));
+        assertEquals(ERROR, see(flow, duplicate, null).action());
+        flow = gridDialog();
+        assertEquals(WAIT, see(flow, dialog(DIALOG), null).action());
+        assertEquals(ERROR, flow.observe(now + CallFlow.STEP_MS, dialog(DIALOG), null).action());
+    }
+
+    @Test public void contactBarNeedsTheSameInfoButtonAndStablePosition() {
+        CallFlow flow = new CallFlow(NAME, true, now);
+        Frame missing = scopedChat(NAME, false);
+        missing.items.remove(0);
+        assertEquals(WAIT, stable(flow, missing, null).action());
+        Frame f = scopedChat(NAME, false);
+        assertEquals(WAIT, see(flow, f, null).action());
+        now += CallFlow.ENTRY_STABLE_MS;
+        f.contactBar = new CallFlow.ContactBar(NAME, f.contactBar.back(),
+                word(NAME, 520, 70).box(), f.contactBar.info());
+        assertEquals(WAIT, see(flow, f, null).action());
+        now += CallFlow.ENTRY_STABLE_MS;
+        assertEquals(MORE, see(flow, f, null).action());
+    }
+
+    @Test public void emptyWindowHintNeverMasksARealChatOrMissingShortcut() {
+        CallFlow flow = new CallFlow(NAME, true, 0);
+        flow.emptyChatWindow();
+        Step result = flow.observe(CallFlow.OPEN_MS, null, null);
+        assertEquals(ERROR, result.action());
+        assertTrue(result.message().contains("随选朗读"));
+        CallFlow absent = new CallFlow(NAME, true, 0);
+        assertTrue(absent.observe(CallFlow.OPEN_MS, null, null).message().contains("快捷方式"));
+        CallFlow partial = new CallFlow(NAME, true, 0);
+        partial.emptyChatWindow();
+        assertEquals(WAIT, partial.observe(100, frame(CHAT), null).action());
+        partial.emptyChatWindow();
+        assertTrue(partial.observe(CallFlow.OPEN_MS, null, null).message().contains("标题"));
+    }
+
     private static Frame calling(String name) {
         Frame f = frame(13);
         f.items.add(word(name, 500, 240));

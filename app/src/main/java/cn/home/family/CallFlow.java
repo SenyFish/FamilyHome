@@ -22,8 +22,8 @@ final class CallFlow {
     enum Phase { CHAT, PANEL, SHEET, INVITE, DONE }
     enum Action { WAIT, MORE, MENU, VIDEO, REHEARSED, INVITED, ERROR }
 
-    // Coordinates in thousandths of the window. Used only to establish layout,
-    // never for gestures. The actual click is sent to an accessible button.
+    // Coordinates in thousandths of the window, used only to establish layout.
+    // A grid gesture uses the freshly verified node's actual bounds.
     record Box(int left, int top, int right, int bottom) {
         int x() { return (left + right) / 2; }
         int y() { return (top + bottom) / 2; }
@@ -50,11 +50,15 @@ final class CallFlow {
         }
     }
 
+    // A visible action bar with a separately queried caption. Never a click target.
+    record ContactBar(String title, Box back, Box caption, Box info) {}
+
     static final class Frame {
         final String pkg;
         final int id;
         final Box viewport;
         int modalFrom = -1;
+        ContactBar contactBar;
         final List<Item> items = new ArrayList<>();
 
         Frame(String pkg, int id, Box viewport) {
@@ -91,6 +95,7 @@ final class CallFlow {
     private final boolean rehearsal;
     private Phase phase = Phase.CHAT;
     private int chatId = -1;
+    private boolean usedContactBar;
     private long deadline;
     private String whyWaiting = "没有打开微信聊天，请检查亲友快捷方式";
     private Action pending;
@@ -99,6 +104,8 @@ final class CallFlow {
     private Box candidateViewport;
     private Box candidateBox;
     private Box candidateButton;
+    private ContactBar candidateBar;
+    private boolean sawChatContent;
     private record OtherRows(Box middle, Box middleButton, Box cancel, Box cancelButton) {}
     private OtherRows otherRows;
 
@@ -116,7 +123,13 @@ final class CallFlow {
 
     Phase phase() { return phase; }
     int chatId() { return chatId; }
+    boolean needsGridDialog() { return usedContactBar && phase == Phase.SHEET; }
     boolean expired(long now) { return now >= deadline; }
+    void emptyChatWindow() {
+        if (phase == Phase.CHAT && !sawChatContent) {
+            whyWaiting = "微信未提供控件，请在系统无障碍中开启随选朗读后演练";
+        }
+    }
 
     Step observe(long now, Frame active, Frame behind) {
         if (phase == Phase.DONE) return WAIT;
@@ -128,6 +141,7 @@ final class CallFlow {
             if (phase == Phase.INVITE) return checkInvitation(active);
             if (phase == Phase.SHEET) return choose(active, behind, now);
             if (phase == Phase.PANEL && active.id != chatId) return fail("微信聊天窗口已变化");
+            sawChatContent = true;
             return checkChat(active, now);
         } catch (Uncertain ambiguous) {
             return fail(ambiguous.getMessage());
@@ -165,6 +179,7 @@ final class CallFlow {
             }
             if (stable(now, frame, Action.MENU, menu)) {
                 chatId = frame.id;
+                usedContactBar = frame.contactBar != null;
                 enter(Phase.SHEET, now, STEP_MS, "没有出现可核对的微信通话选择框");
                 return new Step(Action.MENU, menu, "");
             }
@@ -176,6 +191,7 @@ final class CallFlow {
         }
         if (!stable(now, frame, Action.MORE, plus)) return WAIT;
         chatId = frame.id;
+        usedContactBar = frame.contactBar != null;
         enter(Phase.PANEL, now, STEP_MS, "微信没有展开更多功能");
         return new Step(Action.MORE, plus, "");
     }
@@ -185,6 +201,20 @@ final class CallFlow {
                 && i.named("返回", "返回按钮"));
         Item info = frame.single(i -> i.box.y() < 190 && i.box.x() > 750
                 && i.named("聊天信息", "聊天信息按钮", "聊天详情"));
+        if (chatId >= 0 && usedContactBar != (frame.contactBar != null)) return false;
+        if (frame.contactBar != null) {
+            ContactBar bar = frame.contactBar;
+            if (back != null || info == null || !info.actionable() || !info.box.equals(bar.info)
+                    || bar.back.x() >= 250 || bar.back.y() >= 190 || bar.back.width() > 400
+                    || info.button.width() > 400 || bar.caption.x() <= 230 || bar.caption.x() >= 770
+                    || !bar.caption.inRow(bar.back) || !bar.caption.inRow(bar.info)
+                    || bar.back.right > bar.caption.left || bar.caption.right > bar.info.left) return false;
+            if (!title.equals(bar.title) || frame.has(i -> !i.label.isEmpty()
+                    && i.box.x() > 230 && i.box.x() < 770 && i.box.inRow(bar.info))) {
+                throw new Uncertain("微信聊天对象不符或标题重复，已停止操作");
+            }
+            return true;
+        }
         if (back == null || info == null || !back.box.inRow(info.box)
                 || !back.actionable() || !info.actionable() || back.handle == info.handle
                 || back.button.width() > 400 || info.button.width() > 400) return false;
@@ -223,6 +253,16 @@ final class CallFlow {
         boolean separate = active.id != chatId;
         boolean modal = separate && chatId >= 0 && active.modalFrom == chatId && behind == null;
         Frame chat = separate ? behind : active;
+        // On 8.0.81 the previous chat can briefly lose its controls as the
+        // dialog takes focus. Never treat that frame or a second visible
+        // window as the sheet. The original deadline and event link still apply.
+        if (usedContactBar && !modal) {
+            if (chat != null && (chat.id != chatId || !WECHAT.equals(chat.pkg)
+                    || (chat.contactBar != null && !hasTitle(chat)))) {
+                return fail("微信聊天窗口已变化，没有拨出");
+            }
+            return waitFor("没有出现可核对的独立微信通话选择框，没有拨出");
+        }
         Item plus = chat != null && chat.id == chatId && WECHAT.equals(chat.pkg)
                 && hasTitle(chat) ? composer(chat) : null;
         if (modal) {
@@ -240,6 +280,7 @@ final class CallFlow {
         if (videoRow == null || voiceRow == null || cancel == null) {
             return waitFor("没有同时识别到视频通话、语音通话和取消，没有拨出");
         }
+        if (modal && active.items.size() != 3) return fail("微信弹窗中有重复选项，没有拨出");
         if (!aligned(videoRow, voiceRow) || !aligned(voiceRow, cancel)
                 || videoRow.handle == cancel.handle) {
             // During the slide-in Android can publish new row positions one by one.
@@ -328,12 +369,14 @@ final class CallFlow {
 
     private boolean stable(long now, Frame frame, Action action, Item target) {
         if (pending == action && candidateWindow == frame.id && frame.viewport.equals(candidateViewport)
+                && java.util.Objects.equals(candidateBar, frame.contactBar)
                 && target.box.equals(candidateBox) && target.button.equals(candidateButton)) {
             return now - candidateSince >= (phase == Phase.CHAT ? ENTRY_STABLE_MS : STABLE_MS);
         }
         pending = action;
         candidateWindow = frame.id;
         candidateViewport = frame.viewport;
+        candidateBar = frame.contactBar;
         candidateSince = now;
         candidateBox = target.box;
         candidateButton = target.button;

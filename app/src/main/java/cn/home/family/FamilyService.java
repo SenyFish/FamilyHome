@@ -139,7 +139,7 @@ public final class FamilyService extends AccessibilityService {
                     if(root) {
                         s.visual.start(activity,launch,current,person.title(),rehearsal,callback);
                     } else {
-                        s.driver.start(person.title(),rehearsal,()->{
+                        s.driver.start(person.title(),rehearsal,current,()->{
                             if(s.guard==current)s.disarm();
                         },callback);
                         if(s.guard==current && s.driver.active())launch.run();

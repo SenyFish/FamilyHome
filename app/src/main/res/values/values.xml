@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">家人桌面</string>
     <string name="assist">家人桌面 · 微信通话和充电提醒</string>
-    <string name="assist_about">点摄像机后检查当前微信联系人，选择视频通话。拨号时临时防误触，返回或主页可取消。拨出后即解除。演练在拨出前停止。家属开启 Root 识别后，仅通话或演练时在本机取屏，不保存或上传画面。服务也用于独立播报音量及低电量提醒。</string>
+    <string name="assist_about">点摄像机后核对微信联系人，选择视频通话。在适配的微信版本上会用手势轻触已核对的菜单入口。拨号时临时防误触，返回或主页可取消。演练在拨出前停止。家属开启 Root 识别后，仅通话或演练时在本机取屏，不保存或上传画面。服务也用于独立播报音量及低电量提醒。</string>
     <color name="night">#102335</color>
     <color name="sea">#007965</color>
     <style name="Family" parent="android:style/Theme.Material.Light.NoActionBar">
