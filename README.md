@@ -10,16 +10,17 @@
     <strong>点照片听称呼，一键打微信视频。</strong>
   </p>
   <p>
-    <a href="https://github.com/SenyFish/FamilyHome/releases/latest"><img alt="最新发行版" height="21" src="https://img.shields.io/github/v/release/SenyFish/FamilyHome?style=for-the-badge&amp;label=APK&amp;labelColor=102435&amp;color=1757B8"></a>
+    <a href="https://github.com/SenyFish/FamilyHome/releases/latest"><img alt="最新发行版" height="21" src="https://img.shields.io/github/v/release/SenyFish/FamilyHome?sort=date&amp;style=for-the-badge&amp;label=APK&amp;labelColor=102435&amp;color=1757B8"></a>
+    <a href="https://github.com/SenyFish/FamilyHome/actions/workflows/release.yml"><img alt="自动构建与发布" height="21" src="https://img.shields.io/github/actions/workflow/status/SenyFish/FamilyHome/release.yml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Actions&amp;labelColor=102435"></a>
     <a href="#首次设置"><img alt="Android 8.0 及以上" height="21" src="https://img.shields.io/badge/Android-8.0%2B-007965?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=102435"></a>
     <a href="#播报和提醒"><img alt="离线语音" height="21" src="https://img.shields.io/badge/%E8%AF%AD%E9%9F%B3-%E7%A6%BB%E7%BA%BF-92500B?style=for-the-badge&amp;labelColor=102435"></a>
   </p>
   <p>
-    <a href="https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/FamilyHome-1.2.0.apk"><strong>下载已发布的 1.2.0（APK） »</strong></a>
+    <a href="https://github.com/SenyFish/FamilyHome/releases/latest/download/FamilyHome.apk"><strong>下载最新版家人桌面（APK） »</strong></a>
     <br>
     <a href="#首次设置">首次设置</a> ·
-    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/v1.2.0/dist/Name-Sample.wav">试听称呼</a> ·
-    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/v1.2.0/dist/Voice-Sample.wav">试听报时</a> ·
+    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/main/dist/Name-Sample.wav">试听称呼</a> ·
+    <a href="https://raw.githubusercontent.com/SenyFish/FamilyHome/main/dist/Voice-Sample.wav">试听报时</a> ·
     <a href="https://github.com/SenyFish/FamilyHome/issues">反馈</a>
   </p>
 </div>
@@ -44,6 +45,7 @@
     <li><a href="#更新与卸载">更新与卸载</a></li>
     <li><a href="#权限与隐私">权限与隐私</a></li>
     <li><a href="#从源码构建">从源码构建</a></li>
+    <li><a href="#自动发布">自动发布</a></li>
     <li><a href="#反馈与致谢">反馈与致谢</a></li>
   </ol>
 </details>
@@ -77,7 +79,7 @@
 
 手机系统需为 Android 8.0 或更高版本。先登录微信标准版，确认微信可以正常视频通话。相机和麦克风权限由微信管理。
 
-1. 安装家人桌面并保留原厂桌面。本页的新版功能对应 1.3.0，本地安装包见 `dist/FamilyHome-1.3.0.apk`。[已发布的 1.2.0][apk] 不包含这些功能。[查看发行记录][releases] · [下载校验文件][checksums]
+1. [下载最新版 APK][apk]，安装家人桌面并保留原厂桌面。[查看发行记录][releases] · [下载 SHA-256 校验文件][checksums]
 2. 首次打开时点「添加家人」，**设置六位数字密码**。以后长按首页右上角的电量即可进入[家属管理][settings]，离开后需重新验证。
 3. 在「桌面和按键 → 选择桌面」中，将「家人桌面」**设为默认桌面**。按 Home，确认回到带大时钟的首页。
 4. 回到家属管理，点「**开启无障碍**」，启用「家人桌面 · 微信通话和充电提醒」。若此项不可选，参阅 [Android 受限制设置说明][restricted]。
@@ -178,7 +180,7 @@
 
 ## 从源码构建
 
-项目使用 Java 17、AndroidX 和 sherpa-onnx。[构建配置](app/build.gradle) 中的包名为 `cn.home.family`，版本为 `1.3.0`（8）。此版本新增亮屏微信来电展开、家人拖动排序、桌面保护和临时切换原厂桌面。[验证记录][tests]
+项目使用 Java 17、AndroidX 和 sherpa-onnx，包名为 `cn.home.family`。版本名和版本号见 [app/build.gradle](app/build.gradle) 中的 `versionName` 和 `versionCode`。[验证记录][tests]
 
 构建需要 JDK 21、Android SDK 37.0 和 Build Tools 37.0.0。仓库已包含 Gradle Wrapper、离线模型、词典和推理库。首次构建需要下载 Gradle 和 Maven 依赖。
 
@@ -195,7 +197,15 @@ python3 verify/voice/verify.py --apk app/build/outputs/apk/release/app-release-u
 python3 verify/names/verify.py --apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-[正式发行包][releases]已单独签名。[离线练习应用](verify/ui/README.md)仅用于隔离测试。
+[离线练习应用](verify/ui/README.md)仅用于隔离测试。
+
+## 自动发布
+
+每次推送到 `main`，[GitHub Actions][actions] 都会运行单元测试、Lint 和 Release 构建，核对 APK 中的离线语音、模型和原生库。检查通过后，独立的发布任务用原证书签名，验证证书指纹、APK v2/v3 签名和 16 KiB 对齐，再将 [FamilyHome.apk][apk]、对应提交的源码 ZIP 和 [SHA256SUMS.txt][checksums] 上传到 [GitHub Releases][releases]。
+
+[工作流](.github/workflows/release.yml) 从构建产物读取版本名。首次发布使用 `v<版本名>`，例如 `v1.3.0`。同版本后续推送追加构建号，例如 `v1.3.0-build.2`，保留旧版下载。构建号只用于区分发行记录，APK 内的版本仍由 Gradle 配置决定。重跑已发布的任务时，工作流会核对提交和附件校验值，不覆盖已有文件。
+
+签名使用 GitHub 的 `release` 环境，仅允许 `main` 分支部署。环境 Secrets 中的 `ANDROID_KEYSTORE_BASE64` 保存单密钥 PKCS#12 签名库的 Base64 编码，`ANDROID_KEYSTORE_PASSWORD` 保存密码。缺少签名材料或证书与[原版指纹](notes/Tests.md#构建和签名)不符时，发布会失败。
 
 ## 反馈与致谢
 
@@ -207,9 +217,10 @@ python3 verify/names/verify.py --apk app/build/outputs/apk/release/app-release-u
 
 <p align="right"><a href="#readme-top">返回顶部 ↑</a></p>
 
-[apk]: https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/FamilyHome-1.2.0.apk
+[apk]: https://github.com/SenyFish/FamilyHome/releases/latest/download/FamilyHome.apk
+[actions]: https://github.com/SenyFish/FamilyHome/actions/workflows/release.yml
 [releases]: https://github.com/SenyFish/FamilyHome/releases
-[checksums]: https://github.com/SenyFish/FamilyHome/releases/download/v1.2.0/SHA256SUMS.txt
+[checksums]: https://github.com/SenyFish/FamilyHome/releases/latest/download/SHA256SUMS.txt
 [issues]: https://github.com/SenyFish/FamilyHome/issues
 [status]: https://github.com/SenyFish/FamilyHome/blob/v1.2.0/app/src/main/java/cn/home/family/FamilySettings.java#L238
 [settings]: dist/Settings.png

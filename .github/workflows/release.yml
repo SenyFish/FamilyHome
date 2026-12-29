@@ -1,0 +1,142 @@
+name: Android Release
+
+on:
+  push:
+    branches: [main]
+
+# Keep rapid pushes in order without cancelling a release during upload.
+concurrency:
+  group: android-release
+  queue: max
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Test, lint and build the release APK
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: Verify offline assets and archive the pushed source
+        run: |
+          out=app/build/outputs/apk/release
+          apk="$out/app-release-unsigned.apk"
+          python3 verify/voice/verify.py --apk "$apk"
+          python3 verify/names/verify.py --apk "$apk"
+
+          mkdir package
+          cp "$apk" "$out/output-metadata.json" package/
+          git archive --format=zip --prefix=FamilyHome/ --output=package/source.zip \
+            "$GITHUB_SHA" -- . ':(exclude)dist/SHA256SUMS.txt'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-inputs
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-inputs
+
+      - name: Sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          keystore=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks "$keystore" --ks-type PKCS12 --ks-pass env:KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out FamilyHome.apk app-release-unsigned.apk
+
+      - name: Verify the release certificate, signatures and alignment
+        run: |
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          report=$("$tools/apksigner" verify --verbose --print-certs FamilyHome.apk)
+          grep -E '^Verified using v2 scheme .*: true$' <<< "$report"
+          grep -E '^Verified using v3 scheme .*: true$' <<< "$report"
+          cert=$(awk '/certificate SHA-256 digest:/ {print $NF}' <<< "$report")
+          if [[ "$cert" != 09f1a0b02cab4eef6d7521da0cbbbbbe64c406581b14057f95f7acf9897456c5 ]]; then
+            echo "::error::APK certificate does not match the original FamilyHome release"
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 FamilyHome.apk
+          unzip -tq FamilyHome.apk
+          unzip -tq source.zip
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er '.elements | select(length == 1) | .[0].versionName' output-metadata.json)
+          tag="v$version"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
+          tag_commit() {
+            jq -r --arg ref "refs/tags/$1" '.[] | select(.ref == $ref) | .object.sha' <<< "$refs"
+          }
+          existing=$(tag_commit "$tag")
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
+            tag+="-build.$GITHUB_RUN_NUMBER"
+            existing=$(tag_commit "$tag")
+          fi
+
+          source="FamilyHome-$version-source.zip"
+          mv source.zip "$source"
+          sha256sum FamilyHome.apk "$source" > SHA256SUMS.txt
+          if [[ -n "$existing" ]]; then
+            if [[ "$existing" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to another commit"
+              exit 1
+            fi
+            # A rerun can reuse a published release only when every file matches.
+            gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets |
+              jq -er 'select(.isDraft == false) | .assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' |
+              sort | diff -u <(sha256sum FamilyHome.apk "$source" SHA256SUMS.txt | sort) -
+            echo "Verified existing release $tag"
+            exit 0
+          fi
+
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          cat > notes.md <<EOF
+          下载 [FamilyHome.apk]($url/releases/download/$tag/FamilyHome.apk) 安装家人桌面 $version，支持 Android 8.0 及以上。
+
+          首次使用请先开启演练模式。覆盖安装前，请在家属管理中解除全禁装。
+
+          [安装与设置]($url/blob/$tag/README.md#首次设置) · [验证记录]($url/blob/$tag/notes/Tests.md) · [构建提交]($url/commit/$GITHUB_SHA)
+          EOF
+
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          latest=false
+          if [[ "$head" == "$GITHUB_SHA" ]]; then latest=true; fi
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "家人桌面 ${tag#v}" --notes-file notes.md --latest="$latest" \
+            FamilyHome.apk "$source" SHA256SUMS.txt
